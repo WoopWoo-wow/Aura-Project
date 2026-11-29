@@ -1,0 +1,114 @@
+{
+  "deployed_model": "Random Forest (100 trees)",
+  "sklearn_version": "1.9.1",
+  "classes": [
+    "Low",
+    "Moderate",
+    "High"
+  ],
+  "features": [
+    "Sleep_Duration",
+    "Study_Hours",
+    "Screen_Time",
+    "Caffeine_Intake",
+    "Sleep_Quality",
+    "Temperature_C"
+  ],
+  "rows": 500,
+  "class_counts": {
+    "Low": 91,
+    "Moderate": 255,
+    "High": 154
+  },
+  "cv_folds": 5,
+  "cv_results": [
+    {
+      "model": "Baseline (always most common class)",
+      "accuracy": 0.51,
+      "precision": 0.17,
+      "recall": 0.33,
+      "f1": 0.23
+    },
+    {
+      "model": "Logistic Regression",
+      "accuracy": 0.83,
+      "precision": 0.84,
+      "recall": 0.8,
+      "f1": 0.81
+    },
+    {
+      "model": "Decision Tree (depth 5)",
+      "accuracy": 0.91,
+      "precision": 0.9,
+      "recall": 0.92,
+      "f1": 0.91
+    },
+    {
+      "model": "Random Forest (100 trees)",
+      "accuracy": 0.91,
+      "precision": 0.93,
+      "recall": 0.9,
+      "f1": 0.91
+    }
+  ],
+  "best_model": "Random Forest (100 trees)",
+  "test_accuracy": 0.85,
+  "test_per_class": {
+    "Low": {
+      "precision": 1.0,
+      "recall": 0.78,
+      "f1": 0.88,
+      "support": 18
+    },
+    "Moderate": {
+      "precision": 0.8,
+      "recall": 0.94,
+      "f1": 0.86,
+      "support": 51
+    },
+    "High": {
+      "precision": 0.88,
+      "recall": 0.74,
+      "f1": 0.81,
+      "support": 31
+    }
+  },
+  "confusion_matrix": {
+    "Low": {
+      "Low": 14,
+      "Moderate": 4,
+      "High": 0
+    },
+    "Moderate": {
+      "Low": 0,
+      "Moderate": 48,
+      "High": 3
+    },
+    "High": {
+      "Low": 0,
+      "Moderate": 8,
+      "High": 23
+    }
+  },
+  "feature_importance": {
+    "Sleep_Duration": 0.431,
+    "Sleep_Quality": 0.262,
+    "Temperature_C": 0.1,
+    "Study_Hours": 0.087,
+    "Screen_Time": 0.064,
+    "Caffeine_Intake": 0.055
+  },
+  "label_rules": [
+    "Sleep under 5.5h adds 2 points, under 7h adds 1.",
+    "Sleep quality 4 or lower adds 2 points, 6 or lower adds 1.",
+    "Temperature 32C or more with sleep under 6.5h adds 1 (heat).",
+    "Study over 6h or 3+ coffees adds 1 (workload).",
+    "Score 4+ is High risk, 2 to 3 is Moderate, below 2 is Low."
+  ],
+  "honest_notes": [
+    "The risk label is built from these rules, so the models learn the rules, not real clinical burnout.",
+    "The temperature column in training is simulated (random 26 to 35C); live temperature is used in the app.",
+    "The Kaggle notebook found no strong direct relationship between the raw inputs and sleep quality.",
+    "This is a study tool, not medical advice."
+  ]
+}
