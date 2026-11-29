@@ -1,0 +1,6 @@
+-r requirements.txt
+# main.py already imports these two, but requirements.txt does not list them:
+bcrypt
+PyJWT
+# burnout_model.pkl was saved with scikit-learn 1.9.1; loading it with another version can break or warn
+scikit-learn==1.9.1
