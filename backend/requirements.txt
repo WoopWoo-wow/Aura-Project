@@ -5,6 +5,8 @@ python-dotenv
 pydantic
 pandas
 numpy
-scikit-learn
+scikit-learn==1.9.1
 joblib
 httpx
+bcrypt
+PyJWT
