@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
-import DashboardPage from './pages/DashboardPage.jsx'
+import DashboardPage from './pages/MikuDashboardPage.jsx'
 
 export default function App() {
   return (
