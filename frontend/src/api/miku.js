@@ -32,7 +32,13 @@ export const miku = {
   ask: (question, speak) => call('/api/miku/ask', { method: 'POST', body: { question, speak } }),
   knowledge: () => call('/api/miku/knowledge'), // what Miku knows about the trained models
   status: () => call('/api/miku/status'), // which AIs and voice are online
-  outlook: () => call('/api/miku/outlook'), // look-ahead risk from habits + weather forecast
-  outlookComment: (speak) => call('/api/miku/outlook/comment', { method: 'POST', body: { speak } }),
+  outlook: (location) => {
+    const query = location
+      ? '?' + new URLSearchParams(location).toString()
+      : ''
+    return call('/api/miku/outlook' + query)
+  }, // look-ahead risk from habits + weather forecast
+  outlookComment: (speak, location) =>
+    call('/api/miku/outlook/comment', { method: 'POST', body: { speak, ...location } }),
   weatherAnalysis: () => call('/api/miku/analytics/weather'), // star schema: sleep by temperature band
 }

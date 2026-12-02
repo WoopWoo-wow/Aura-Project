@@ -1,9 +1,9 @@
 # AURA: Student Burnout and Sleep Companion
 
 AURA is a web app that helps students notice burnout early. Each day a student logs a short
-check-in (sleep, sleep quality, study hours, screen time, caffeine). The backend adds the live
-Davao City weather, a machine learning model predicts burnout risk, and AURA, a tsundere
-persona, reacts. The warmer or colder her tone depends on affection points, which grow when a
+check-in (sleep, sleep quality, study hours, screen time, caffeine). When the user opts in,
+the backend adds live local weather, a machine learning model estimates burnout risk, and
+AURA, a tsundere persona, reacts. Her tone depends on affection points, which grow when a
 student's honest logs look healthy. The app also explains the risk, simulates "what if" changes,
 estimates a sleep recovery plan, recommends tonight's bedtime from the weather forecast, and
 shows personal patterns from the student's own logs.

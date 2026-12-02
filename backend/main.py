@@ -1,3 +1,5 @@
+import csv
+import io
 import logging
 import math
 import os
@@ -13,10 +15,11 @@ import pandas as pd
 import psycopg
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 load_dotenv()
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -150,32 +153,24 @@ class SleepIn(BaseModel):
     log_date: Optional[date] = None
 
 
-class PredictIn(BaseModel):
+class WeatherLocationIn(BaseModel):
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    timezone: Optional[str] = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def require_coordinate_pair(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together")
+        return self
+
+
+class PredictIn(WeatherLocationIn):
     sleep_duration: float = Field(ge=0, le=24)
     study_hours: float = Field(ge=0, le=24)
     screen_time: float = Field(ge=0, le=24)
     caffeine_intake: int = Field(ge=0, le=20)
     sleep_quality: int = Field(ge=1, le=10)
-
-
-# =====================  PERSONA  =====================
-def companion_line(d: dict) -> str:
-    """Placeholder persona text, grounded in real DB numbers.
-    Later this gets swapped for a Gemini call using the same dict."""
-    if d["hours_slept"] is None:
-        return "Hmph. You haven't even checked in yet. Log your sleep already!"
-    h = float(d["hours_slept"])
-    debt = float(d["calculated_sleep_debt"])
-    cups = d["caffeine_cups"]
-    target = float(d["target_sleep_hours"])
-    lines = {
-        "flustered_praise": f"W-well... {h}h of sleep. It's not like I was worried or anything. Keep it up, I guess.",
-        "neutral": f"{h}h last night, {debt}h of debt this week. Acceptable. Don't get comfortable.",
-        "worried": f"You're {debt}h behind this week. ...Not that I care, but go to bed earlier, idiot.",
-        "annoyed": f"{h}h?! Target is {target}h. That's {debt}h of debt. And {cups} cups of coffee won't fix it!",
-        "strict": f"{debt}h of sleep debt. DEBT. Sit down. Phone away. We are fixing this tonight.",
-    }
-    return lines[d["current_mood_state"]]
 
 
 def affection_tier(points: int) -> str:
@@ -186,44 +181,27 @@ def affection_tier(points: int) -> str:
     return "warm"
 
 
-def predict_line(level: int, body: "PredictIn", temp: float, tier: str) -> str:
-    """AURA's reaction to the ML result. Numbers come from the model and
-    inputs; the tier only changes how warm she sounds (cold = no praise, never cruel)."""
-    h = body.sleep_duration
-    c = body.caffeine_intake
-    lines = {
-        2: {
-            "cold": f"{h}h of sleep, {c} cups of coffee, {temp} degrees outside. Burnout risk is high. Rest early tonight and cut the caffeine.",
-            "neutral": f"H-Hmph! {h}h of sleep and {c} cups of coffee at {temp} degrees?! Your burnout risk is high, idiot. Sleep early tonight!",
-            "warm": f"Hey... {h}h of sleep isn't enough and your risk is high. I-I'm not worried or anything, but please rest tonight, okay?",
-        },
-        1: {
-            "cold": f"Burnout risk is moderate. {h}h of sleep is not enough. Take a break and sleep on time tonight.",
-            "neutral": f"Hmph. Moderate risk. You're not in trouble yet, but {h}h of sleep isn't great. Don't push it.",
-            "warm": "Moderate risk... you're holding on, but I'm watching you. Get a proper rest tonight, alright?",
-        },
-        0: {
-            "cold": "Burnout risk is low. Keep your routine as it is.",
-            "neutral": "Low risk. Acceptable. Don't get comfortable, though.",
-            "warm": "L-Low risk! ...Good job. It's not like I was cheering for you or anything!",
-        },
-    }
-    return lines[level][tier]
-
-
-# =====================  WEATHER (Open-Meteo, Davao City)  =====================
-def get_davao_temp():
-    """Live temperature from Open-Meteo; returns (temp, ok)."""
+# =====================  WEATHER (Open-Meteo, opt-in user location)  =====================
+def get_weather_temp(latitude: Optional[float], longitude: Optional[float]):
+    """Return a live temperature when coordinates were provided, else a model-only fallback."""
+    if latitude is None or longitude is None:
+        return 30.0, False
     try:
         r = httpx.get(
             "https://api.open-meteo.com/v1/forecast",
-            params={"latitude": 7.1907, "longitude": 125.4553, "current": "temperature_2m"},
+            params={"latitude": latitude, "longitude": longitude, "current": "temperature_2m"},
             timeout=5,
         )
         r.raise_for_status()
-        return r.json()["current"]["temperature_2m"], True
-    except Exception:
-        return 30.0, False  # fallback so the demo never crashes
+        temp = float(r.json()["current"]["temperature_2m"])
+        if not math.isfinite(temp):
+            raise ValueError("Open-Meteo returned a non-finite temperature.")
+        return temp, True
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+        logging.getLogger("aura.weather").warning(
+            "Open-Meteo current weather unavailable (%s)", type(e).__name__
+        )
+        return 30.0, False
 
 
 # =====================  PROTECTED ENDPOINTS  =====================
@@ -240,7 +218,7 @@ def build_dashboard(user_id: str) -> dict:
         ).fetchall()
     if not row:
         raise HTTPException(404, "user not found")
-    row["companion_message"] = companion_line(row)
+    row["companion_message"] = None
     row["history"] = list(reversed(history))
     return row
 
@@ -248,6 +226,71 @@ def build_dashboard(user_id: str) -> dict:
 @app.get("/api/dashboard")
 def dashboard(user_id: str = Depends(get_current_user)):
     return build_dashboard(user_id)
+
+
+@app.get("/api/calendar")
+def calendar(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    user_id: str = Depends(get_current_user),
+):
+    """Return this user's saved daily entries for one calendar month."""
+    start = date(year, month, 1)
+    end = date(year + (month == 12), month % 12 + 1, 1)
+    with db() as conn:
+        rows = conn.execute(
+            """select log_date, hours_slept, sleep_quality, study_hours, screen_time,
+                      caffeine_cups, temperature_c, risk_level, calculated_sleep_debt
+               from sleep_logs
+               where user_id = %s and log_date >= %s and log_date < %s
+               order by log_date""",
+            (user_id, start, end),
+        ).fetchall()
+    days = []
+    for row in rows:
+        level = row["risk_level"]
+        days.append({
+            "log_date": row["log_date"].isoformat(),
+            "hours_slept": float(row["hours_slept"]),
+            "sleep_quality": row["sleep_quality"],
+            "study_hours": float(row["study_hours"]) if row["study_hours"] is not None else None,
+            "screen_time": float(row["screen_time"]) if row["screen_time"] is not None else None,
+            "caffeine_cups": row["caffeine_cups"],
+            "temperature_c": float(row["temperature_c"]) if row["temperature_c"] is not None else None,
+            "risk_level": level,
+            "risk_label": RISK_LABELS.get(level),
+            "calculated_sleep_debt": (
+                float(row["calculated_sleep_debt"])
+                if row["calculated_sleep_debt"] is not None else None
+            ),
+        })
+    return {"year": year, "month": month, "days": days}
+
+
+@app.get("/api/history/export")
+def export_history(user_id: str = Depends(get_current_user)):
+    """Download only the logged-in user's complete check-in history as CSV."""
+    with db() as conn:
+        rows = conn.execute(
+            """select log_date, hours_slept, sleep_quality, study_hours, screen_time,
+                      caffeine_cups, temperature_c, risk_level, calculated_sleep_debt
+               from sleep_logs where user_id = %s order by log_date""",
+            (user_id,),
+        ).fetchall()
+    output = io.StringIO(newline="")
+    columns = [
+        "log_date", "hours_slept", "sleep_quality", "study_hours", "screen_time",
+        "caffeine_cups", "temperature_c", "risk_level", "calculated_sleep_debt",
+    ]
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({**row, "log_date": row["log_date"].isoformat()})
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="aura-checkins.csv"'},
+    )
 
 
 @app.post("/api/sleep")
@@ -270,7 +313,7 @@ def log_sleep(body: SleepIn, user_id: str = Depends(get_current_user)):
 @app.post("/api/predict")
 def predict(body: PredictIn, user_id: str = Depends(get_current_user)):
     try:
-        temp, weather_ok = get_davao_temp()
+        temp, weather_ok = get_weather_temp(body.latitude, body.longitude)
 
         # affection points decide how warm AURA sounds
         try:
@@ -300,11 +343,11 @@ def predict(body: PredictIn, user_id: str = Depends(get_current_user)):
             "risk_probabilities": {
                 RISK_LABELS[int(k)]: round(float(v), 2) for k, v in probs.items()
             },
-            "temperature_c": temp,
+            "temperature_c": temp if weather_ok else None,
             "weather_live": weather_ok,
             "affection_points": points,
             "affection_tier": tier,
-            "aura_message": predict_line(level, body, temp, tier),
+            "aura_message": None,
             **explain_risk(body, temp),
         }
     except Exception as e:
@@ -342,7 +385,7 @@ def explain_risk(p: "PredictIn", temp: float) -> dict:
 
 
 # =====================  WHAT-IF SIMULATOR  =====================
-class WhatIfIn(BaseModel):
+class WhatIfIn(WeatherLocationIn):
     current: PredictIn                       # what the user entered today
     sleep_delta: float = Field(default=0, ge=-12, le=12)
     study_delta: float = Field(default=0, ge=-12, le=12)
@@ -374,7 +417,7 @@ def run_model(p: PredictIn, temp: float):
 def whatif(body: WhatIfIn, user_id: str = Depends(get_current_user)):
     """'What if I slept 2h more / drank 2 fewer coffees?' Re-runs the same model."""
     try:
-        temp, weather_ok = get_davao_temp()
+        temp, weather_ok = get_weather_temp(body.latitude, body.longitude)
         c = body.current
         changed = PredictIn(
             sleep_duration=clamp(c.sleep_duration + body.sleep_delta, 0, 24),
@@ -387,20 +430,13 @@ def whatif(body: WhatIfIn, user_id: str = Depends(get_current_user)):
         after_level, after_probs = run_model(changed, temp)
         b, a = RISK_LABELS[before_level], RISK_LABELS[after_level]
 
-        if after_level < before_level:
-            message = f"Hmph. Do that and your risk goes from {b} to {a}. ...Not that I care. Just do it."
-        elif after_level == before_level:
-            message = f"That changes nothing. You're still at {a} risk. Try changing more than that, idiot."
-        else:
-            message = f"Is that a joke? That makes it worse: {b} to {a}."
-
         return {
             "before": {"risk_label": b, "risk_level": before_level, "risk_probabilities": before_probs},
             "after": {"risk_label": a, "risk_level": after_level, "risk_probabilities": after_probs},
             "changed_inputs": changed.model_dump(),
-            "temperature_c": temp,
+            "temperature_c": temp if weather_ok else None,
             "weather_live": weather_ok,
-            "aura_message": message,
+            "aura_message": None,
         }
     except Exception as e:
         raise server_error(e)
@@ -410,7 +446,7 @@ def whatif(body: WhatIfIn, user_id: str = Depends(get_current_user)):
 def recovery_plan(debt: float, target: float) -> dict:
     """How many nights of extra sleep clear the current 7-day sleep debt."""
     if debt <= 0:
-        return {"debt_hours": 0, "options": [], "message": "No sleep debt. Keep it up, I guess."}
+        return {"debt_hours": 0, "options": [], "message": "No calculated sleep debt. Keep your routine steady."}
     options = []
     for extra in (1, 2):
         sleep_each_night = min(target + extra, 12)
@@ -445,7 +481,7 @@ def recovery(user_id: str = Depends(get_current_user)):
 
 
 # =====================  FULL DAILY CHECK-IN  =====================
-class CheckinIn(BaseModel):
+class CheckinIn(WeatherLocationIn):
     sleep_duration: float = Field(ge=0, le=24)
     study_hours: float = Field(ge=0, le=24)
     screen_time: float = Field(ge=0, le=24)
@@ -458,7 +494,7 @@ class CheckinIn(BaseModel):
 def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
     """One call for the daily form: saves everything, runs the model, returns AURA's reaction."""
     try:
-        temp, weather_ok = get_davao_temp()
+        temp, weather_ok = get_weather_temp(body.latitude, body.longitude)
         p = PredictIn(
             sleep_duration=body.sleep_duration,
             study_hours=body.study_hours,
@@ -485,7 +521,8 @@ def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
                      temperature_c = excluded.temperature_c,
                      risk_level = excluded.risk_level""",
                 (user_id, d, body.sleep_duration, body.caffeine_intake,
-                 body.sleep_quality, body.study_hours, body.screen_time, temp, level),
+                 body.sleep_quality, body.study_hours, body.screen_time,
+                 temp if weather_ok else None, level),
             )
             conn.commit()
             u = conn.execute(
@@ -498,11 +535,11 @@ def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
             "risk_level": level,
             "risk_label": RISK_LABELS[level],
             "risk_probabilities": probs,
-            "temperature_c": temp,
+            "temperature_c": temp if weather_ok else None,
             "weather_live": weather_ok,
             "affection_points": points,
             "affection_tier": tier,
-            "aura_message": predict_line(level, p, temp, tier),
+            "aura_message": None,
             **explain_risk(p, temp),
             "dashboard": build_dashboard(user_id),
         }
@@ -703,27 +740,30 @@ def insights(user_id: str = Depends(get_current_user)):
 # =====================  FORECAST-AWARE BEDTIME  =====================
 HOT_NIGHT_C = 28.0       # average evening temperature that counts as hot
 HUMID_NIGHT_PCT = 80.0   # average evening humidity that counts as humid
-MANILA_TZ = timezone(timedelta(hours=8))  # Davao uses Philippine time (UTC+8, no daylight saving)
 
 
-def get_tonight_forecast():
-    """Average forecast temperature and humidity for 9 to 11 PM tonight (Davao).
+def get_tonight_forecast(latitude: Optional[float], longitude: Optional[float], timezone_name: Optional[str]):
+    """Average forecast temperature and humidity for 9 to 11 PM at the supplied location.
     Returns (avg_temp_c, avg_humidity_pct, live). live is False if the call failed."""
+    if latitude is None or longitude is None:
+        return None, None, False
     try:
         r = httpx.get(
             "https://api.open-meteo.com/v1/forecast",
             params={
-                "latitude": 7.1907,
-                "longitude": 125.4553,
+                "latitude": latitude,
+                "longitude": longitude,
                 "hourly": "temperature_2m,relative_humidity_2m",
                 "forecast_days": 2,
-                "timezone": "Asia/Manila",
+                "timezone": timezone_name or "auto",
             },
             timeout=5,
         )
         r.raise_for_status()
-        hourly = r.json()["hourly"]
-        today = datetime.now(MANILA_TZ).strftime("%Y-%m-%d")
+        payload = r.json()
+        hourly = payload["hourly"]
+        utc_offset = int(payload.get("utc_offset_seconds", 0))
+        today = (datetime.now(timezone.utc) + timedelta(seconds=utc_offset)).date().isoformat()
         wanted = {f"{today}T{hh}:00" for hh in ("21", "22", "23")}
         temps, hums = [], []
         for t, temp, hum in zip(
@@ -735,7 +775,10 @@ def get_tonight_forecast():
         if not temps:
             return None, None, False
         return round(sum(temps) / len(temps), 1), round(sum(hums) / len(hums)), True
-    except Exception:
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+        logging.getLogger("aura.weather").warning(
+            "Open-Meteo bedtime forecast unavailable (%s)", type(e).__name__
+        )
         return None, None, False
 
 
@@ -767,6 +810,9 @@ def compute_bedtime(wake_time: str, target: float, debt: float, avg_temp, avg_hu
 @app.get("/api/bedtime")
 def bedtime(
     wake_time: str = Query("07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$"),
+    latitude: Optional[float] = Query(None, ge=-90, le=90),
+    longitude: Optional[float] = Query(None, ge=-180, le=180),
+    timezone_name: Optional[str] = Query(None, alias="timezone", min_length=1, max_length=64),
     user_id: str = Depends(get_current_user),
 ):
     """Recommended bedtime for tonight, based on the user's target, sleep debt and tonight's forecast."""
@@ -780,7 +826,9 @@ def bedtime(
 
     target = float(row["target_sleep_hours"])
     debt = float(row["calculated_sleep_debt"] or 0)
-    avg_temp, avg_humidity, live = get_tonight_forecast()
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(422, "latitude and longitude must be provided together")
+    avg_temp, avg_humidity, live = get_tonight_forecast(latitude, longitude, timezone_name)
     plan = compute_bedtime(wake_time, target, debt, avg_temp, avg_humidity)
 
     reasons = []
@@ -789,7 +837,7 @@ def bedtime(
     if plan["hot_humid_night"]:
         reasons.append(f"tonight is hot and humid ({avg_temp} C, {avg_humidity}% humidity)")
     because = (" That is earlier because " + " and ".join(reasons) + ".") if reasons else ""
-    message = f"Hmph. Be in bed by {plan['bedtime']} to wake up at {wake_time}.{because}"
+    message = f"Recommended bedtime: be in bed by {plan['bedtime']} to wake up at {wake_time}.{because}"
     if not live:
         message += " (No live forecast, so I ignored the weather.)"
 

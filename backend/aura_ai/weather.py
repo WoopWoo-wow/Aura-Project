@@ -1,4 +1,4 @@
-"""Open-Meteo forecast (free, no API key). Davao City by default."""
+"""Open-Meteo forecast (free, no API key). Uses configured or per-request coordinates."""
 from __future__ import annotations
 
 import logging
@@ -8,11 +8,12 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
 logger = logging.getLogger("aura.ai")
-MANILA_TZ = timezone(timedelta(hours=8))  # Philippine time, no daylight saving
+UTC = timezone.utc
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 
@@ -31,40 +32,48 @@ class WeatherSource(ABC):
 
 
 class OpenMeteoClient(WeatherSource):
-    FALLBACK_TEMP = 30.0  # same fallback value main.py uses, so the demo never crashes
+    FALLBACK_TEMP = 30.0
 
-    def __init__(self, latitude: float = 7.1907, longitude: float = 125.4553,
-                 timezone_name: str = "Asia/Manila", cache_seconds: int = 1800, timeout: float = 6.0):
+    def __init__(self, latitude: Optional[float] = None, longitude: Optional[float] = None,
+                 timezone_name: str = "auto", cache_seconds: int = 1800, timeout: float = 6.0):
         self.latitude, self.longitude, self.tz = latitude, longitude, timezone_name
         self.cache_seconds = cache_seconds
         self.timeout = timeout
         self._cache: dict = {}
         self._lock = threading.Lock()
 
-    def upcoming(self, days: int = 7) -> Tuple[List[DayForecast], bool]:
+    def upcoming(self, days: int = 7, *, latitude: Optional[float] = None,
+                 longitude: Optional[float] = None, timezone_name: Optional[str] = None) -> Tuple[List[DayForecast], bool]:
+        lat = self.latitude if latitude is None else latitude
+        lon = self.longitude if longitude is None else longitude
+        tz = timezone_name or self.tz
+        if lat is None or lon is None:
+            return self.fallback(days, tz), False
+        cache_key = (days, lat, lon, tz)
         with self._lock:
-            hit = self._cache.get(days)
+            hit = self._cache.get(cache_key)
             if hit and time.time() - hit[0] < self.cache_seconds:
                 return hit[1], True
         try:
             r = httpx.get(
                 FORECAST_URL,
                 params={
-                    "latitude": self.latitude, "longitude": self.longitude, "timezone": self.tz,
+                    "latitude": lat, "longitude": lon, "timezone": tz,
                     "daily": "temperature_2m_max,temperature_2m_mean,precipitation_probability_max",
                     "forecast_days": days + 1,  # +1 because the first entry is today
                 },
                 timeout=self.timeout,
             )
             r.raise_for_status()
-            forecasts = self.parse(r.json()["daily"], today=datetime.now(MANILA_TZ).strftime("%Y-%m-%d"))[:days]
+            daily = r.json()["daily"]
+            forecasts = self.parse(daily, today=daily["time"][0])[:days]
             if not forecasts:
                 raise ValueError("empty forecast")
         except Exception as e:
             logger.warning("open-meteo failed: %s", e)
-            return self.fallback(days), False
+            return self.fallback(days, tz), False
         with self._lock:
-            self._cache[days] = (time.time(), forecasts)
+            self._cache[cache_key] = (time.time(), forecasts)
         return forecasts, True
 
     @staticmethod
@@ -78,7 +87,12 @@ class OpenMeteoClient(WeatherSource):
             out.append(DayForecast(date, float(tmax), float(tmean), None if p is None else int(p)))
         return out
 
-    def fallback(self, days: int) -> List[DayForecast]:
-        start = datetime.now(MANILA_TZ).date()
+    def fallback(self, days: int, timezone_name: str = "UTC") -> List[DayForecast]:
+        try:
+            local_tz = ZoneInfo(timezone_name) if timezone_name != "auto" else UTC
+        except ZoneInfoNotFoundError:
+            logger.warning("unknown weather timezone; using UTC for fallback forecast dates")
+            local_tz = UTC
+        start = datetime.now(local_tz).date()
         return [DayForecast((start + timedelta(days=i + 1)).isoformat(), self.FALLBACK_TEMP,
                             self.FALLBACK_TEMP, None) for i in range(days)]

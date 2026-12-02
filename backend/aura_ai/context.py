@@ -1,15 +1,11 @@
 """Reads the user's own history from Neon so insights are personal (read-only)."""
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
-from typing import List
+from typing import Dict, List
 
 import psycopg
 from psycopg.rows import dict_row
-
-logger = logging.getLogger("aura.ai")
-
 
 def affection_tier(points: int) -> str:
     """Same thresholds as affection_tier() in main.py."""
@@ -28,6 +24,7 @@ class UserContext:
     affection_points: int = 0
     mood_state: str = "neutral"
     sleep_debt: float = 0.0
+    history_stats: Dict[str, object] = field(default_factory=dict)
     recent_logs: List[dict] = field(default_factory=list)
 
     @property
@@ -35,14 +32,26 @@ class UserContext:
         return affection_tier(self.affection_points)
 
     def history_summary(self) -> str:
-        if not self.recent_logs:
+        lines = []
+        if self.history_stats.get("count"):
+            stats = self.history_stats
+            lines.append(
+                f"All-time history ({stats['count']} check-ins): average sleep "
+                f"{stats['avg_sleep']}h, quality {stats['avg_quality']}/10, "
+                f"study {stats['avg_study']}h, screen time {stats['avg_screen']}h, "
+                f"caffeine {stats['avg_caffeine']} cups, risk score {stats['avg_risk']}."
+            )
+        if self.recent_logs:
+            rows = [
+                f"{r['log_date']}: sleep {r['hours_slept']}h, quality {r['sleep_quality']}, "
+                f"study {r['study_hours']}h, screen {r['screen_time']}h, "
+                f"coffee {r['caffeine_cups']}, risk {r['risk_level']}"
+                for r in self.recent_logs
+            ]
+            lines.append("Recent check-ins (newest first, up to 30):\n" + "\n".join(rows))
+        if not lines:
             return "No earlier check-ins."
-        rows = [
-            f"{r['log_date']}: {r['hours_slept']}h sleep, quality {r['sleep_quality']}, "
-            f"{r['caffeine_cups']} coffees, risk {r['risk_level']}"
-            for r in self.recent_logs
-        ]
-        return "Recent check-ins (newest first):\n" + "\n".join(rows)
+        return "\n".join(lines)
 
 
 class UserContextRepository:
@@ -50,24 +59,35 @@ class UserContextRepository:
         self.database_url = database_url
 
     def get(self, user_id: str) -> UserContext:
-        """Never raises: if the database is unreachable Miku still answers with defaults."""
-        try:
-            with psycopg.connect(self.database_url, row_factory=dict_row) as conn:
-                u = conn.execute(
-                    """select username, display_name, target_sleep_hours, worst_habit,
-                              affection_points, current_mood_state
-                       from users where user_id = %s""", (user_id,)).fetchone()
-                logs = conn.execute(
-                    """select log_date, hours_slept, sleep_quality, caffeine_cups,
-                              risk_level, calculated_sleep_debt
-                       from sleep_logs where user_id = %s
-                       order by log_date desc limit 7""", (user_id,)).fetchall()
-        except Exception as e:
-            logger.warning("context lookup failed: %s", e)
-            return UserContext()
+        """Load the account and bounded personal history used to ground Miku's analysis."""
+        with psycopg.connect(self.database_url, row_factory=dict_row) as conn:
+            u = conn.execute(
+                """select username, display_name, target_sleep_hours, worst_habit,
+                          affection_points, current_mood_state
+                   from users where user_id = %s""", (user_id,)).fetchone()
+            stats = conn.execute(
+                """select count(*) as count, avg(hours_slept) as avg_sleep,
+                          avg(sleep_quality) as avg_quality, avg(study_hours) as avg_study,
+                          avg(screen_time) as avg_screen, avg(caffeine_cups) as avg_caffeine,
+                          avg(risk_level) as avg_risk
+                   from sleep_logs where user_id = %s""", (user_id,)).fetchone()
+            logs = conn.execute(
+                """select log_date, hours_slept, sleep_quality, study_hours, screen_time,
+                          caffeine_cups, risk_level, calculated_sleep_debt
+                   from sleep_logs where user_id = %s
+                   order by log_date desc limit 30""", (user_id,)).fetchall()
         if not u:
-            return UserContext()
+            raise LookupError("Miku could not find the logged-in user's account.")
         debt = float(logs[0]["calculated_sleep_debt"] or 0) if logs else 0.0
+        history_stats = {
+            "count": int(stats["count"] or 0),
+            "avg_sleep": round(float(stats["avg_sleep"]), 1) if stats["avg_sleep"] is not None else 0,
+            "avg_quality": round(float(stats["avg_quality"]), 1) if stats["avg_quality"] is not None else 0,
+            "avg_study": round(float(stats["avg_study"]), 1) if stats["avg_study"] is not None else 0,
+            "avg_screen": round(float(stats["avg_screen"]), 1) if stats["avg_screen"] is not None else 0,
+            "avg_caffeine": round(float(stats["avg_caffeine"]), 1) if stats["avg_caffeine"] is not None else 0,
+            "avg_risk": round(float(stats["avg_risk"]), 1) if stats["avg_risk"] is not None else 0,
+        }
         return UserContext(
             name=u["display_name"] or u["username"],
             target_sleep_hours=float(u["target_sleep_hours"]),
@@ -75,6 +95,13 @@ class UserContextRepository:
             affection_points=int(u["affection_points"]),
             mood_state=u["current_mood_state"],
             sleep_debt=debt,
-            recent_logs=[{**r, "hours_slept": float(r["hours_slept"]), "log_date": r["log_date"].isoformat()}
+            history_stats=history_stats,
+            recent_logs=[{
+                **r,
+                "hours_slept": float(r["hours_slept"]),
+                "study_hours": float(r["study_hours"]) if r["study_hours"] is not None else None,
+                "screen_time": float(r["screen_time"]) if r["screen_time"] is not None else None,
+                "log_date": r["log_date"].isoformat(),
+            }
                          for r in logs],
         )

@@ -1,6 +1,9 @@
 """Local AI. Used for insights and recommendations."""
 from __future__ import annotations
 
+import ipaddress
+from urllib.parse import urlsplit
+
 import httpx
 
 from .base import LLMError, LLMProvider
@@ -12,6 +15,12 @@ class OllamaProvider(LLMProvider):
 
     def __init__(self, host: str, model: str, timeout: float = 60.0):
         self.host = host.rstrip("/")
+        hostname = urlsplit(self.host).hostname or ""
+        try:
+            is_loopback = ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            is_loopback = hostname.lower().rstrip(".") == "localhost"
+        self.is_local_endpoint = is_loopback
         self.model = model
         self.timeout = httpx.Timeout(timeout, connect=2.0)
 

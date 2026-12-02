@@ -1,4 +1,4 @@
-"""AURA AI layer: Miku (persona) + Ollama (local) + Gemini (online) + Fish Audio (voice).
+"""AURA AI layer: Miku, Gemini or local Ollama, and optional Fish Audio voice.
 
 Everything here is additive. Nothing in main.py, train_model.py or the SQL files is changed.
 Start the API with:  uvicorn main_ai:app --reload

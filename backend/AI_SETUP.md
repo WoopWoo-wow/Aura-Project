@@ -1,13 +1,8 @@
-# Miku AI layer: setup (Windows)
+# Miku AI setup (Windows)
 
-Everything in this zip is a NEW file. Nothing in it overwrites a teammate's file.
-Their `main.py`, `train_model.py`, `compare_models.py`, `client.js`, `DashboardPage.jsx` and `db/01-03*.sql` are untouched.
-Only two of YOUR existing files change, by hand, and both are one-line, additive and easy to undo:
-- `frontend/src/App.jsx`: one import line (step 2 below)
-- `frontend/package.json`: `npm install recharts` adds one dependency line
-
-Safety first (recommended): `git checkout -b miku` before you copy anything. To undo everything later: `git checkout main`.
-If Windows asks "Replace the files in the destination?" while copying, choose **Skip**. It should never ask.
+This guide describes the current implementation. Do not copy old UI files or change the
+frontend route just to enable Miku; the backend serves Miku through `main_ai:app`.
+For general project setup, see `backend/README.md`.
 
 ## Where files go
 - `backend/...` -> your `backend/` folder (next to `main.py`)
@@ -30,51 +25,46 @@ pip install -r requirements_ai.txt
 ```
 If PowerShell refuses to run the Activate script: `Set-ExecutionPolicy -Scope Process Bypass`, then try again.
 
-`backend/.env` needs these (you already have the first four; Open-Meteo needs NO key):
+Add these settings to `backend/.env` as needed. Gemini is the default for personalized
+Miku analysis. In Gemini mode, user history is sent to Google's Gemini API. Set
+`MIKU_PROVIDER=ollama` for local-only analysis. Fish Audio is optional.
 ```
 DATABASE_URL=...
 JWT_SECRET=...            # 32+ characters
+MIKU_PROVIDER=gemini
 GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-flash-latest
 FISH_API_KEY=...
 FISH_VOICE_ID=c78bfba49c3b47debaa5796b612f3a71
-OLLAMA_MODEL=llama3.2:latest
 FRONTEND_ORIGINS=http://localhost:5173
 ```
-Copy `burnout_model.pkl` and `model_comparison.txt` into `backend/` (or leave them in `csv/`).
 
-Run, in this order:
-```powershell
-python train_persona.py        # Miku learns about your models -> miku_knowledge.json
-python load_star.py            # creates + loads the star schema in Neon (safe to repeat)
-ollama serve                   # skip if Ollama already runs in the tray
-uvicorn main_ai:app --reload   # NOT main:app
+For local-only Miku analysis, use:
 ```
+MIKU_PROVIDER=ollama
+OLLAMA_HOST=http://localhost:11434
+OLLAMA_MODEL=llama3.2:latest
+OLLAMA_TIMEOUT=120
+```
+
+Only when using Ollama, install it, pull the model, and start the service:
+```powershell
+ollama pull llama3.2:latest
+ollama serve                   # skip if Ollama already runs
+```
+Then start the API with `uvicorn main_ai:app --reload` (not `main:app`).
 Check http://localhost:8000/docs: you should see `/api/miku/*`.
 
-## 2. Frontend
-```powershell
-cd frontend
-npm install
-npm install recharts           # new: the charts
-npm run dev
-```
-Switch the app to the Miku page with ONE line in `frontend/src/App.jsx`. Change
+Use `/api/miku/status` to check the selected provider and optional voice. Voice requires
+both `FISH_API_KEY` and a valid `FISH_VOICE_ID`.
 
-```js
-import DashboardPage from './pages/DashboardPage.jsx'
-```
-to
-```js
-import DashboardPage from './pages/MikuDashboardPage.jsx'
-```
-To go back to your teammate's page, change that line back. Nothing else needs to change.
-
-Tabs: **Today** (check-in, risk, Miku, sleep chart) · **Outlook** (7-day risk with weather + What-if) · **Insights** (recap, patterns, recovery plan, heat and sleep from the star schema).
+The frontend remains unchanged by this setup. Start it using the instructions in
+`backend/README.md`; Miku's APIs can be connected to the active UI when its team is ready.
 
 ## What was added
 | Feature | Files |
 |---|---|
-| Miku (Ollama + Gemini + Fish Audio) | `aura_ai/llm/*`, `aura_ai/voice/fish.py`, `aura_ai/persona.py`, `aura_ai/companion.py` |
+| Miku (Gemini or local Ollama; optional Fish Audio voice) | `aura_ai/llm/*`, `aura_ai/voice/fish.py`, `aura_ai/persona.py`, `aura_ai/companion.py` |
 | Burnout outlook (habits + Open-Meteo forecast + Random Forest) | `aura_ai/weather.py`, `aura_ai/outlook.py` |
 | Star schema + loader + weather-band analytics | `db/04_star_schema.sql`, `load_star.py`, `aura_ai/warehouse.py` |
 | Security: CORS locked to your frontend, JWT strength warning, rate limit | `aura_ai/security.py`, `main_ai.py` |
@@ -113,6 +103,9 @@ Calls that use AI quota are limited to 20 per user per minute (`MIKU_RATE_LIMIT`
 - "Miku is not installed on this backend": you started `main:app`; use `main_ai:app`.
 - Browser says CORS error: your frontend runs on another port; put it in `FRONTEND_ORIGINS`.
 - Analytics says "Star schema is not installed": run `python load_star.py`.
-- Outlook says "assumed 30 C": Open-Meteo could not be reached; check your internet.
-- No voice: check `FISH_API_KEY`, then press **Tap to hear Miku** (browsers can block autoplay).
-- First Ollama reply is slow: it is loading the model into memory.
+- Outlook says no live local forecast: opt in to share browser location and check connectivity
+  to Open-Meteo. If unavailable, 30 C is used only as a model fallback, not a saved observation.
+- Browser location requires permission and HTTPS outside localhost; coordinates remain in page
+  memory and are not saved to the account.
+- No voice: check `FISH_API_KEY` and `FISH_VOICE_ID`; browsers can also block autoplay.
+- First Ollama reply can be slow while loading the model; the default response timeout is 120 seconds.

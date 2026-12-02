@@ -11,14 +11,14 @@ from starlette.middleware.cors import CORSMiddleware
 from aura_ai.api import build_router
 from aura_ai.companion import MikuCompanion
 from aura_ai.config import AISettings
-from aura_ai.llm.router import HybridLLM
+from aura_ai.llm.router import AllProvidersFailed, HybridLLM
 from aura_ai.ml.knowledge import ComparisonReportParser
 from aura_ai.ml.predictor import BurnoutPredictor
 from aura_ai.outlook import HabitProfile, RiskForecaster
 from aura_ai.persona import MikuPersona
 from aura_ai.security import RateLimiter, check_jwt_secret, harden_app
 from aura_ai.weather import DayForecast, OpenMeteoClient
-from tests.test_aura_ai import FIXTURE, MODEL, FakeLLM, FakeRepo, FakeVoice, RECS, SPEECH, needs_model
+from tests.test_aura_ai import ANALYSIS, FIXTURE, MODEL, FakeLLM, FakeRepo, FakeVoice, RECS, SPEECH, needs_model
 
 START = date(2026, 11, 20)
 
@@ -36,8 +36,10 @@ def week(temp, n=7):
 class FakeWeather:
     def __init__(self, temp=33.0, live=True):
         self.temp, self.live = temp, live
+        self.requested_location = None
 
-    def upcoming(self, days=7):
+    def upcoming(self, days=7, *, latitude=None, longitude=None, timezone_name=None):
+        self.requested_location = (latitude, longitude, timezone_name)
         return week(self.temp, days), self.live
 
 
@@ -85,10 +87,36 @@ def test_open_meteo_falls_back_and_caches(monkeypatch):
 
     monkeypatch.setattr(httpx, "get", lambda *a, **k: Resp())
     client = OpenMeteoClient()
-    first, live1 = client.upcoming(3)
+    first, live1 = client.upcoming(3, latitude=7.1, longitude=125.6)
     monkeypatch.setattr(httpx, "get", boom)          # second call must come from cache
-    second, live2 = client.upcoming(3)
+    second, live2 = client.upcoming(3, latitude=7.1, longitude=125.6)
     assert live1 and live2 and first == second
+
+
+def test_open_meteo_cache_is_scoped_to_each_location(monkeypatch):
+    seen = []
+    today = date.today().isoformat()
+    payload = {"daily": {
+        "time": [today, (date.today() + timedelta(days=1)).isoformat()],
+        "temperature_2m_max": [30, 31],
+        "temperature_2m_mean": [27, 28],
+        "precipitation_probability_max": [0, 10],
+    }}
+
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return payload
+
+    def fake_get(url, *, params, timeout):
+        seen.append((params["latitude"], params["longitude"]))
+        return Response()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    client = OpenMeteoClient()
+    client.upcoming(1, latitude=7.1, longitude=125.6)
+    client.upcoming(1, latitude=10.3, longitude=123.9)
+    client.upcoming(1, latitude=7.1, longitude=125.6)
+    assert seen == [(7.1, 125.6), (10.3, 123.9)]
 
 
 # ---------------------------------------------------------------- habit profile
@@ -162,36 +190,45 @@ BAD = HabitProfile.from_rows(rows([5.0] * 5, quality=3, study=8, caffeine=4, ris
 
 
 @needs_model
-def test_outlook_comment_uses_both_ais_and_voice():
-    c = companion_with_outlook(BAD, FakeLLM("ollama", "local", RECS), FakeLLM("gemini", "online", SPEECH), FakeVoice())
+def test_outlook_comment_uses_local_ai_and_voice():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", SPEECH)
+    c = companion_with_outlook(BAD, ollama, gemini, FakeVoice())
     r = c.comment_on_outlook("u1", speak=True)
-    assert r.providers["insight"] == "ollama" and r.providers["speech"] == "gemini"
-    assert r.audio_base64 and r.prediction["alert"] is True and len(r.recommendations) == 3
+    assert r.providers["insight"] == "ollama" and r.providers["speech"] == "ollama"
+    assert ollama.calls == 1 and gemini.calls == 0
+    assert r.audio_base64 and r.prediction["alert"] is True and len(r.recommendations) == 2
 
 
 @needs_model
-def test_outlook_comment_survives_both_ais_down():
-    c = companion_with_outlook(BAD, FakeLLM("o", "local", fail=True), FakeLLM("g", "online", fail=True))
-    r = c.comment_on_outlook("u1")
-    assert r.providers == {"insight": "template", "speech": "template"} and "High" in r.say
+def test_outlook_comment_fails_if_local_ai_is_down():
+    gemini = FakeLLM("g", "online", ANALYSIS)
+    c = companion_with_outlook(BAD, FakeLLM("o", "local", fail=True), gemini)
+    with pytest.raises(AllProvidersFailed):
+        c.comment_on_outlook("u1")
+    assert gemini.calls == 0
 
 
 @needs_model
-def test_outlook_comment_when_locked_skips_the_ais():
-    ollama = FakeLLM("ollama", "local", RECS)
+def test_outlook_comment_when_locked_still_uses_local_ai_and_history():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
     c = companion_with_outlook(None, ollama, FakeLLM("g", "online", SPEECH))
     r = c.comment_on_outlook("u1")
-    assert ollama.calls == 0 and "3" in r.say
+    assert ollama.calls == 1 and r.say and r.providers["speech"] == "ollama"
 
 
 @needs_model
 def test_api_outlook_endpoints_and_analytics_fallback():
-    comp = companion_with_outlook(BAD, FakeLLM("o", "local", RECS), FakeLLM("g", "online", SPEECH), FakeVoice())
+    comp = companion_with_outlook(BAD, FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice())
     app = FastAPI()
-    app.include_router(build_router(comp, lambda: "u1", lambda: (33.0, True)))
+    app.include_router(build_router(comp, lambda: "u1", lambda latitude=None, longitude=None: (33.0, True)))
     c = TestClient(app)
     o = c.get("/api/miku/outlook").json()
     assert o["status"] == "ready" and o["peak_label"] == "High" and len(o["days"]) == 7
+    located = c.get("/api/miku/outlook?latitude=7.1&longitude=125.6&timezone=Asia%2FManila")
+    assert located.status_code == 200
+    assert comp.forecaster.weather.requested_location == (7.1, 125.6, "Asia/Manila")
+    assert c.get("/api/miku/outlook?latitude=7.1").status_code == 422
     r = c.post("/api/miku/outlook/comment", json={"speak": True}).json()
     assert r["say"] and r["audio_base64"]
     a = c.get("/api/miku/analytics/weather").json()
@@ -202,7 +239,8 @@ def test_api_outlook_endpoints_and_analytics_fallback():
 def test_rate_limit_returns_429_on_llm_endpoints_only():
     comp = companion_with_outlook(BAD, FakeLLM("o", "local", RECS), FakeLLM("g", "online", SPEECH))
     app = FastAPI()
-    app.include_router(build_router(comp, lambda: "u1", lambda: (33.0, True), RateLimiter(2, 60)))
+    app.include_router(build_router(comp, lambda: "u1",
+                                    lambda latitude=None, longitude=None: (33.0, True), RateLimiter(2, 60)))
     c = TestClient(app)
     assert [c.post("/api/miku/ask", json={"question": "hi"}).status_code for _ in range(3)] == [200, 200, 429]
     assert c.get("/api/miku/outlook").status_code == 200   # free endpoints are not limited
@@ -243,5 +281,16 @@ def test_weak_jwt_secret_is_flagged():
 def test_settings_read_new_env(monkeypatch):
     monkeypatch.setenv("FRONTEND_ORIGINS", "https://a.app/, https://b.app")
     monkeypatch.setenv("MIKU_RATE_LIMIT", "5")
+    monkeypatch.setenv("OLLAMA_TIMEOUT", "90")
+    monkeypatch.setenv("MIKU_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-flash-latest")
     s = AISettings.from_env()
     assert s.frontend_origins == ("https://a.app", "https://b.app") and s.rate_limit_per_minute == 5
+    assert s.ollama_timeout == 90
+    assert s.miku_provider == "gemini" and s.gemini_model == "gemini-flash-latest"
+
+
+def test_settings_reject_unknown_miku_provider(monkeypatch):
+    monkeypatch.setenv("MIKU_PROVIDER", "unknown")
+    with pytest.raises(ValueError, match="MIKU_PROVIDER"):
+        AISettings.from_env()

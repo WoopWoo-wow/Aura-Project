@@ -4,7 +4,6 @@ import MikuKnowledge from './MikuKnowledge.jsx'
 const BRAIN = {
   ollama: 'Local AI (Ollama)',
   gemini: 'Online AI (Gemini)',
-  template: 'Offline template',
 }
 
 function Badge({ label, value }) {
@@ -91,7 +90,7 @@ export default function MikuCard({ state, answer, voice, onReplay, onAsk, asking
         <input
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask Miku, e.g. which model are you using?"
+          placeholder="Ask Miku a question..."
           maxLength={300}
           disabled={asking}
         />

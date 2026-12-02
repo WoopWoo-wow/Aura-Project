@@ -34,7 +34,9 @@ export default function RiskCard({ result }) {
       })}
 
       <p className="muted small">
-        Davao City: {result.temperature_c} C {result.weather_live ? '(live)' : '(default, no live weather)'}
+        {result.weather_live
+          ? `Local weather: ${result.temperature_c} C (live)`
+          : 'Local weather unavailable; a neutral model fallback was used and not saved.'}
       </p>
     </div>
   )

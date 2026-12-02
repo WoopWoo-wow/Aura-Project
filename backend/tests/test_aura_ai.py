@@ -15,9 +15,11 @@ from aura_ai.companion import MikuCompanion
 from aura_ai.config import AISettings
 from aura_ai.context import UserContext, affection_tier
 from aura_ai.llm.base import LLMError, LLMProvider
-from aura_ai.llm.router import HybridLLM
+from aura_ai.llm.gemini import GeminiProvider
+from aura_ai.llm.router import AllProvidersFailed, HybridLLM
 from aura_ai.ml.knowledge import ComparisonReportParser, PersonaKnowledgeBuilder
 from aura_ai.ml.predictor import BurnoutPredictor, CheckinData
+from aura_ai.llm.ollama import OllamaProvider
 from aura_ai.persona import MikuPersona
 from aura_ai.voice.fish import FishAudioVoice, TTSProvider, VoiceError
 
@@ -32,9 +34,11 @@ GOOD_DAY = CheckinData(8.5, 3.0, 2.0, 1, 9, 29.0)
 class FakeLLM(LLMProvider):
     def __init__(self, name, kind, reply=None, fail=False):
         self.name, self.kind, self.reply, self.fail, self.calls = name, kind, reply, fail, 0
+        self.last_prompt = None
 
     def generate(self, system, prompt, **kw):
         self.calls += 1
+        self.last_prompt = prompt
         if self.fail:
             raise LLMError(f"{self.name} down")
         return self.reply
@@ -63,12 +67,23 @@ class FakeRepo:
 
 RECS = "- Sleep by 10 PM tonight.\n- Cut coffee to 2 cups.\n- Screens off 30 minutes early."
 SPEECH = json.dumps({"thought": "Too little sleep again.", "say": "Hmph. High risk. Sleep early tonight."})
+ANALYSIS = json.dumps({
+    "thought": "Your short sleep and recent pattern point to a rough week.",
+    "say": "Hmph. Your risk is high, so protect your sleep tonight.",
+    "recommendations": ["Aim for your sleep target tonight.", "Take a screen break before bed."],
+})
 
 
-def companion(local, online, voice=None):
+def companion(local, online, voice=None, personal_provider="ollama"):
     knowledge = ComparisonReportParser().parse(FIXTURE.read_text())
     predictor = BurnoutPredictor(MODEL)
-    return MikuCompanion(predictor, MikuPersona(knowledge), HybridLLM(local, online), voice, FakeRepo())
+    return MikuCompanion(
+        predictor,
+        MikuPersona(knowledge),
+        HybridLLM(local, online, personal_provider=personal_provider),
+        voice,
+        FakeRepo(),
+    )
 
 
 # ---------------------------------------------------------------- knowledge
@@ -118,39 +133,114 @@ def test_out_of_range_inputs_are_flagged():
 
 # ---------------------------------------------------------------- hybrid routing
 @needs_model
-def test_normal_path_uses_ollama_then_gemini():
-    ollama, gemini = FakeLLM("ollama", "local", RECS), FakeLLM("gemini", "online", SPEECH)
+def test_personal_analysis_uses_selected_ollama_provider():
+    ollama, gemini = FakeLLM("ollama", "local", ANALYSIS), FakeLLM("gemini", "online", SPEECH)
     r = companion(ollama, gemini).react("u1", BAD_DAY)
-    assert r.providers == {"insight": "ollama", "speech": "gemini"} and not r.degraded
-    assert len(r.recommendations) == 3 and r.thought and r.say.startswith("Hmph")
+    assert r.providers == {"insight": "ollama", "speech": "ollama"} and not r.degraded
+    assert ollama.calls == 1 and gemini.calls == 0
+    assert len(r.recommendations) == 2 and r.thought and r.say.startswith("Hmph")
 
 
 @needs_model
-def test_gemini_offline_falls_back_to_ollama_for_speech():
-    ollama = FakeLLM("ollama", "local", RECS)  # replies in plain text, not JSON
-    r = companion(ollama, FakeLLM("gemini", "online", fail=True)).react("u1", BAD_DAY)
-    assert r.providers["speech"] == "ollama" and r.degraded and r.say
+def test_personal_analysis_uses_selected_gemini_provider_without_local_fallback():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", ANALYSIS)
+    r = companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
+    assert r.providers == {"insight": "gemini", "speech": "gemini"} and not r.degraded
+    assert gemini.calls == 1 and ollama.calls == 0
 
 
 @needs_model
-def test_ollama_offline_falls_back_to_gemini_for_insights():
-    gemini = FakeLLM("gemini", "online", SPEECH)
-    r = companion(FakeLLM("ollama", "local", fail=True), gemini).react("u1", BAD_DAY)
-    assert r.providers["insight"] == "gemini" and r.degraded
+def test_selected_gemini_failure_does_not_fall_back_to_ollama():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", fail=True)
+    with pytest.raises(AllProvidersFailed, match="gemini down"):
+        companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
+    assert gemini.calls == 1 and ollama.calls == 0
 
 
 @needs_model
-def test_everything_offline_still_answers_with_templates():
-    r = companion(FakeLLM("ollama", "local", fail=True), FakeLLM("gemini", "online", fail=True)).react("u1", BAD_DAY)
-    assert r.providers == {"insight": "template", "speech": "template"}
-    assert "high" in r.say.lower() and r.recommendations
+def test_personal_analysis_prompt_includes_recent_and_all_time_user_history():
+    class HistoryRepo:
+        def get(self, user_id):
+            return UserContext(
+                name="Alex",
+                history_stats={"count": 14, "avg_sleep": 6.8, "avg_quality": 6.0,
+                               "avg_study": 5.2, "avg_screen": 4.1, "avg_caffeine": 2.0,
+                               "avg_risk": 1.1},
+                recent_logs=[{
+                    "log_date": "2026-12-01", "hours_slept": 5.5, "sleep_quality": 4,
+                    "study_hours": 7.0, "screen_time": 6.0, "caffeine_cups": 3, "risk_level": 2,
+                }],
+            )
+
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    miku = companion(ollama, FakeLLM("gemini", "online", SPEECH))
+    miku.repository = HistoryRepo()
+    miku.react("u1", BAD_DAY)
+    assert "All-time history (14 check-ins)" in ollama.last_prompt
+    assert "2026-12-01: sleep 5.5h" in ollama.last_prompt
+
+
+def test_ollama_private_analysis_requires_a_loopback_endpoint():
+    ollama = OllamaProvider("https://remote.example", "model")
+    assert ollama.is_local_endpoint is False
+    hybrid = HybridLLM(ollama, FakeLLM("gemini", "online", ANALYSIS))
+    with pytest.raises(AllProvidersFailed, match="loopback Ollama"):
+        hybrid.local_only("system", "personal facts")
+
+
+def test_gemini_uses_configured_model_and_output_budget():
+    provider = GeminiProvider("test-key", "gemini-flash-latest")
+    request = {}
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def json():
+            return {"candidates": [{"content": {"parts": [{"text": '{"say":"hello"}'}]}}]}
+
+    def fake_post(model, body):
+        request["model"] = model
+        request["body"] = body
+        return Response()
+
+    provider._post = fake_post
+    result = provider.generate("system", "prompt", max_tokens=220, json_mode=True)
+    assert result == '{"say":"hello"}'
+    assert request["model"] == "gemini-flash-latest"
+    assert request["body"]["generationConfig"] == {
+        "temperature": 0.7,
+        "maxOutputTokens": 220,
+        "responseMimeType": "application/json",
+    }
+
+
+@needs_model
+def test_personal_analysis_does_not_send_history_to_online_fallback():
+    ollama, gemini = FakeLLM("ollama", "local", fail=True), FakeLLM("gemini", "online", ANALYSIS)
+    with pytest.raises(AllProvidersFailed):
+        companion(ollama, gemini).react("u1", BAD_DAY)
+    assert ollama.calls == 1 and gemini.calls == 0
+
+
+@needs_model
+def test_local_ai_offline_fails_instead_of_answering_with_a_template():
+    with pytest.raises(AllProvidersFailed) as exc_info:
+        companion(FakeLLM("ollama", "local", fail=True), FakeLLM("gemini", "online", ANALYSIS)).react("u1", BAD_DAY)
+    assert "ollama down" in str(exc_info.value)
 
 
 @needs_model
 def test_voice_attached_and_voice_failure_is_not_fatal():
-    ok = companion(FakeLLM("o", "local", RECS), FakeLLM("g", "online", SPEECH), FakeVoice())
+    ok = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice())
     assert ok.react("u1", BAD_DAY, speak=True).audio_base64
-    bad = companion(FakeLLM("o", "local", RECS), FakeLLM("g", "online", SPEECH), FakeVoice(fail=True))
+    bad = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice(fail=True))
     r = bad.react("u1", BAD_DAY, speak=True)
     assert r.audio_base64 is None and r.providers["voice"] == "unavailable" and r.say
 
@@ -160,6 +250,46 @@ def test_persona_parsers_are_tolerant():
     assert MikuPersona.parse_speech('```json\n{"thought":"t","say":"hi"}\n```') == ("t", "hi")
     assert MikuPersona.parse_speech("just plain words") == ("", "just plain words")
     assert MikuPersona.parse_recommendations("1. a\n2) b\n* c\n- d") == ["a", "b", "c"]
+    assert MikuPersona.parse_analysis(ANALYSIS)[2] == [
+        "Aim for your sleep target tonight.",
+        "Take a screen break before bed.",
+    ]
+    with pytest.raises(ValueError, match="invalid analysis"):
+        MikuPersona.parse_analysis("not JSON")
+
+
+def test_persona_system_requires_three_dated_records_for_patterns():
+    persona = MikuPersona(ComparisonReportParser().parse(FIXTURE.read_text()))
+    one_record = persona.speech_system(UserContext(recent_logs=[
+        {"log_date": "2026-12-01"},
+        {"log_date": "2026-12-01"},
+    ]))
+    assert "VERIFIED DATED HISTORY RECORDS: 1." in one_record
+    assert "forbidden to state or imply any personal pattern" in one_record
+
+    three_records = persona.speech_system(UserContext(recent_logs=[
+        {"log_date": "2026-12-01"},
+        {"log_date": "2026-12-02"},
+        {"log_date": "2026-12-03"},
+    ]))
+    assert "VERIFIED DATED HISTORY RECORDS: 3." in three_records
+    assert "at least 3 distinct dated records" in three_records
+
+
+def test_persona_rejects_unsupported_history_and_numeric_advice():
+    facts = "Sleep target comparison: 5.5h vs 8h (2.5h below target). No sleep-quality or screen-time target is set."
+    with pytest.raises(ValueError, match="repeated behavior"):
+        MikuPersona.validate_grounding(
+            "You have been sleeping poorly.", "", [], facts, UserContext()
+        )
+    with pytest.raises(ValueError, match="time limit"):
+        MikuPersona.validate_grounding(
+            "", "", ["Avoid screens for an hour before bed."], facts, UserContext()
+        )
+    with pytest.raises(ValueError, match="screen-time threshold"):
+        MikuPersona.validate_grounding(
+            "", "Your screen time is near its limit.", [], facts, UserContext()
+        )
 
 
 def test_fish_text_cleaning_and_config():
@@ -176,15 +306,35 @@ def test_affection_tier_matches_main_py():
 # ---------------------------------------------------------------- API
 @needs_model
 def test_api_routes():
-    comp = companion(FakeLLM("o", "local", RECS), FakeLLM("g", "online", SPEECH), FakeVoice())
+    comp = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice())
     app = FastAPI()
-    app.include_router(build_router(comp, lambda: "u1", lambda: (33.0, True)))
+    def temperature(latitude=None, longitude=None):
+        return (33.0, True) if latitude is not None and longitude is not None else (30.0, False)
+
+    app.include_router(build_router(comp, lambda: "u1", temperature))
     c = TestClient(app)
     body = {"sleep_duration": 5, "study_hours": 8, "screen_time": 3, "caffeine_intake": 4, "sleep_quality": 3}
-    r = c.post("/api/miku/react", json={**body, "speak": True}).json()
+    r = c.post("/api/miku/react", json={**body, "speak": True, "latitude": 7.1, "longitude": 125.6}).json()
     assert r["prediction"]["label"] == "High" and r["audio_base64"] and r["temperature_c"] == 33.0
+    no_location = c.post("/api/miku/react", json=body).json()
+    assert no_location["temperature_c"] is None and no_location["weather_live"] is False
+    assert c.post("/api/miku/react", json={**body, "latitude": 7.1}).status_code == 422
     assert c.post("/api/miku/ask", json={"question": "which model are you?"}).json()["say"]
     assert c.post("/api/miku/speak", json={"text": "hello"}).content == b"ID3fake-mp3"
     assert c.get("/api/miku/knowledge").json()["best_model"] == "Random Forest (100 trees)"
     assert c.get("/api/miku/status").json()["voice"]["configured"] is True
     assert c.post("/api/miku/react", json={**body, "sleep_quality": 99}).status_code == 422
+
+
+@needs_model
+def test_api_returns_service_unavailable_instead_of_a_template_when_ai_is_offline():
+    comp = companion(FakeLLM("ollama", "local", fail=True), FakeLLM("gemini", "online", fail=True))
+    app = FastAPI()
+    app.include_router(build_router(comp, lambda: "u1", lambda latitude=None, longitude=None: (33.0, True)))
+    client = TestClient(app)
+    body = {"sleep_duration": 5, "study_hours": 8, "screen_time": 3,
+            "caffeine_intake": 4, "sleep_quality": 3}
+
+    response = client.post("/api/miku/react", json=body)
+    assert response.status_code == 503
+    assert "no template response" in response.json()["detail"]

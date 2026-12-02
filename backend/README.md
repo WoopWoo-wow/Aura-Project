@@ -1,16 +1,18 @@
 # AURA backend
 
 AURA is a student sleep and burnout-awareness app. The backend combines a FastAPI API,
-PostgreSQL check-in history, a scikit-learn risk model, weather data, and an optional AI
-companion called Miku.
+PostgreSQL check-in history, a scikit-learn risk model, weather data, and the Miku AI companion.
 
 ## What is implemented
 
 - Account registration/login with bcrypt password hashing and 24-hour JWTs.
-- Daily check-ins, burnout-risk estimates, and a dashboard with recent history.
+- One saved check-in per user per date, calendar-month history, CSV export, and risk estimates.
 - What-if predictions, sleep recovery guidance, personal insights, and bedtime guidance.
-- Miku's recommendations and replies using Ollama (local) and Gemini (online), with
-  template responses if both providers fail.
+- Miku's personalized analysis uses the configured Gemini or local Ollama provider, with
+  all-time averages and up to 30 recent check-ins as context. Gemini is the default and
+  receives this personal history; provider failures never fall back to scripted advice.
+- Miku rejects repeated-pattern claims without three dated records and recommendations that
+  introduce unsupported time limits or screen-time thresholds.
 - Optional Fish Audio speech synthesis. If voice is unavailable, text replies still work.
 - Seven-day risk outlook using recent habits and Open-Meteo weather. If weather is
   unavailable, the outlook uses an assumed 30°C and reports that the forecast is not live.
@@ -24,8 +26,8 @@ heuristic rules, and the training data is not a validated measure of real-world 
 - Python 3.11, 3.12, or 3.13
 - Node.js 20.19+ or 22.12+ for the React frontend
 - PostgreSQL (the project has been set up to use Neon)
-- Optional: Ollama for local AI responses; Gemini and Fish Audio API keys for their
-  respective online AI and voice features
+- Gemini API key for the default Miku provider
+- Optional: Ollama for local-only analysis, plus Fish Audio key and voice ID
 
 ## Setup on Windows
 
@@ -34,6 +36,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 1. `db/01_schema.sql`
 2. `db/02_auth.sql`
 3. `db/03_insights_columns.sql`
+4. `db/06_daily_checkin_affection.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -63,7 +66,11 @@ python ..\csv\train_model.py
 Copy-Item ..\csv\burnout_model.pkl .\burnout_model.pkl
 ```
 
-For local AI responses, install Ollama, then download the configured model and start Ollama:
+Set `MIKU_PROVIDER=gemini` (the default) to send personalized analysis to Gemini, or
+`MIKU_PROVIDER=ollama` to keep that analysis on a loopback Ollama service. In Gemini mode,
+the user's check-in history is sent to Google's Gemini API; keep the API key on the backend
+and disclose this data flow to users. For Ollama mode, install Ollama, pull the configured
+model, and start it locally:
 
 ```powershell
 ollama pull llama3.2:latest
@@ -109,8 +116,12 @@ npm install
 npm run dev
 ```
 
-The frontend currently uses the Miku dashboard. Set `FRONTEND_ORIGINS` in `backend/.env`
-to the frontend's origin if it differs from the default local Vite addresses.
+The frontend currently uses the Miku dashboard. For Gemini mode, set `MIKU_PROVIDER=gemini`,
+`GEMINI_API_KEY`, and `GEMINI_MODEL=gemini-flash-latest` in `backend/.env`. Set
+`FRONTEND_ORIGINS` to the frontend's origin if it differs from the default local Vite addresses.
+Fish Audio voice requires both `FISH_API_KEY` and `FISH_VOICE_ID`; `/api/miku/status` reports
+whether both are configured. Fish Audio is an external voice service, so avoid sending
+personalized text to it unless that data transfer is acceptable for your deployment.
 
 ## API overview
 
@@ -121,7 +132,9 @@ All endpoints require a valid login token except registration and login.
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
 | `GET /api/dashboard` | Today's status and recent check-ins |
-| `POST /api/checkin` | Save a check-in and return risk/reaction data |
+| `GET /api/calendar?year=2026&month=12` | This user's check-ins for a calendar month |
+| `GET /api/history/export` | Download this user's check-in history as CSV |
+| `POST /api/checkin` | Save or update that date's check-in and return risk details |
 | `POST /api/predict` | Estimate risk without saving a check-in |
 | `POST /api/whatif` | Estimate risk for changed inputs |
 | `GET /api/recovery` | Sleep recovery guidance |
@@ -139,7 +152,11 @@ All endpoints require a valid login token except registration and login.
 
 AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
 (20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
-then requests Miku's reaction separately through `/api/miku/react`.
+then requests Miku's configured-AI reaction separately through `/api/miku/react`. The database's
+`(user_id, log_date)` uniqueness rule makes repeat submissions update that day's row rather
+than create duplicate daily records; affection points are adjusted only when that day's
+healthy/unhealthy status changes. The calendar adapter in `frontend/src/api/calendar.js`
+exposes month retrieval, dated saves, history export, and bedtime guidance for the UI.
 
 ## Demo account
 
@@ -167,10 +184,12 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
 - The model learns heuristic labels derived from the training dataset; its scores do not
   establish real-world or clinical burnout accuracy.
 - Check-in data is self-reported, and weather/bedtime guidance uses simplified rules.
-- The default weather location is Davao City; configure `WEATHER_LAT`, `WEATHER_LON`, and
-  `WEATHER_TZ` to change it.
-- If all AI providers are unavailable, Miku uses built-in templates. If live weather is
-  unavailable, the outlook uses assumed weather. These fallbacks do not prevent unrelated
-  database or server errors.
+- Browser location is opt-in per check-in and used only for that session's weather requests;
+  precise coordinates are not stored. Geolocation requires permission and HTTPS in deployment.
+- If no location is shared, or Open-Meteo is unavailable, weather is marked unavailable and a
+  neutral 30°C value is used only inside the risk model; it is not saved as an observation.
+- Miku uses the configured Gemini provider by default, or local Ollama when selected; there
+  is no scripted response fallback.
+- If live weather is unavailable, the outlook reports that fact and labels model fallbacks clearly.
 - Public deployment is not configured. Before deployment, set restrictive frontend origins,
   protect secrets, and review the security and privacy setup.

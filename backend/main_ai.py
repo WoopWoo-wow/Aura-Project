@@ -25,4 +25,4 @@ check_jwt_secret(main.JWT_SECRET)
 
 companion = build_companion(settings, database_url=main.DATABASE_URL)
 limiter = RateLimiter(settings.rate_limit_per_minute, 60)
-app.include_router(build_router(companion, main.get_current_user, main.get_davao_temp, limiter))
+app.include_router(build_router(companion, main.get_current_user, main.get_weather_temp, limiter))

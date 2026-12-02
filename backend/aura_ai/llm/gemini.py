@@ -1,4 +1,4 @@
-"""Online AI (Gemini free tier). Used for thinking and for Miku's spoken lines."""
+"""Google Gemini provider for the explicitly selected online AI mode."""
 from __future__ import annotations
 
 import httpx
@@ -23,7 +23,7 @@ class GeminiProvider(LLMProvider):
     def generate(self, system, prompt, *, temperature=0.7, max_tokens=1024, json_mode=False) -> str:
         if not self.api_key:
             raise LLMError("gemini: GEMINI_API_KEY is not set")
-        config = {"temperature": temperature, "maxOutputTokens": max(max_tokens, 512)}
+        config = {"temperature": temperature, "maxOutputTokens": max_tokens}
         if json_mode:
             config["responseMimeType"] = "application/json"
         body = {
@@ -33,13 +33,6 @@ class GeminiProvider(LLMProvider):
         }
         try:
             r = self._post(self.model, body)
-            if r.status_code == 404:
-                # The model name may be retired or unavailable for this key: find one that works.
-                for alt in self._discover():
-                    r = self._post(alt, body)
-                    if r.status_code != 404:
-                        self.model = alt  # remember the working one
-                        break
             if r.status_code == 429:
                 raise LLMError("gemini: free-tier rate limit reached")
             r.raise_for_status()
@@ -56,20 +49,6 @@ class GeminiProvider(LLMProvider):
     def _post(self, model: str, body: dict) -> httpx.Response:
         return httpx.post(f"{API_ROOT}/{model}:generateContent",
                           headers=self._headers(), json=body, timeout=self.timeout)
-
-    def _discover(self) -> list:
-        """Asks Google which models this key can use; prefers flash, then flash-lite, then anything text."""
-        try:
-            r = httpx.get(API_ROOT, headers=self._headers(), params={"pageSize": 200}, timeout=8)
-            r.raise_for_status()
-            names = [m["name"].split("/", 1)[1] for m in r.json().get("models", [])
-                     if "generateContent" in m.get("supportedGenerationMethods", [])]
-        except Exception:
-            return []
-        usable = [n for n in names if n.startswith("gemini") and not any(
-            x in n for x in ("image", "tts", "embedding", "live", "audio", "preview-", "robotics", "computer"))]
-        usable.sort(key=lambda n: (("flash" not in n) + ("lite" in n), "latest" not in n, n))
-        return [n for n in usable if n != self.model][:4]
 
     def is_available(self) -> bool:
         if not self.api_key:

@@ -2,7 +2,7 @@
 
 - CORS: main.py allows every website ("*"). harden_app() swaps it for your frontend's address only.
 - JWT secret: warns at startup when the secret is short or still a placeholder.
-- RateLimiter: protects your free Gemini quota and Fish Audio credits from spam.
+- RateLimiter: limits AI and voice requests per user.
 """
 from __future__ import annotations
 

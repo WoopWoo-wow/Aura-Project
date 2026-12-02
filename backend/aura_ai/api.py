@@ -4,10 +4,11 @@ from __future__ import annotations
 import logging
 from typing import Callable, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field, model_validator
 
 from .companion import MikuCompanion
+from .llm.router import AllProvidersFailed
 from .ml.predictor import CheckinData
 from .security import RateLimiter
 from .voice.fish import VoiceError
@@ -15,7 +16,19 @@ from .voice.fish import VoiceError
 logger = logging.getLogger("aura.ai")
 
 
-class MikuReactIn(BaseModel):
+class WeatherLocationIn(BaseModel):
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    timezone: Optional[str] = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def require_coordinate_pair(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together")
+        return self
+
+
+class MikuReactIn(WeatherLocationIn):
     sleep_duration: float = Field(ge=0, le=24)
     study_hours: float = Field(ge=0, le=24)
     screen_time: float = Field(ge=0, le=24)
@@ -33,12 +46,12 @@ class MikuSpeakIn(BaseModel):
     text: str = Field(min_length=1, max_length=400)
 
 
-class OutlookCommentIn(BaseModel):
+class OutlookCommentIn(WeatherLocationIn):
     speak: bool = False
 
 
 def build_router(companion: MikuCompanion, get_current_user: Callable,
-                 get_temperature: Callable[[], Tuple[float, bool]],
+                 get_temperature: Callable[[Optional[float], Optional[float]], Tuple[float, bool]],
                  limiter: Optional[RateLimiter] = None) -> APIRouter:
     router = APIRouter(prefix="/api/miku", tags=["miku"])
     limiter = limiter or RateLimiter()
@@ -62,32 +75,50 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
     def react(body: MikuReactIn, user_id: str = Depends(limited_user)):
         """Check-in numbers in -> risk + recommendations + Miku's thought and spoken line out."""
         try:
-            temp, weather_ok = get_temperature()
+            temp, weather_ok = get_temperature(body.latitude, body.longitude)
             data = CheckinData(body.sleep_duration, body.study_hours, body.screen_time,
                                body.caffeine_intake, body.sleep_quality, temp)
-            out = companion.react(user_id, data, speak=body.speak).to_dict()
-            out["temperature_c"], out["weather_live"] = temp, weather_ok
+            out = companion.react(user_id, data, speak=body.speak, weather_live=weather_ok).to_dict()
+            out["temperature_c"], out["weather_live"] = temp if weather_ok else None, weather_ok
             return out
         except HTTPException:
             raise
+        except AllProvidersFailed as e:
+            raise HTTPException(503, "Miku's configured AI provider is unavailable; no template response was used.") from e
+        except ValueError as e:
+            logger.warning("miku returned an invalid analysis response: %s", e)
+            raise HTTPException(502, "Miku's AI response did not meet the data-grounding rules. Please try again.") from e
         except Exception as e:
             logger.exception("miku react failed")
             raise HTTPException(500, "Miku could not respond. Please try again.") from e
 
     @router.get("/outlook")
-    def outlook(user_id: str = Depends(get_current_user)):
+    def outlook(latitude: Optional[float] = Query(None, ge=-90, le=90),
+                longitude: Optional[float] = Query(None, ge=-180, le=180),
+                timezone_name: Optional[str] = Query(None, alias="timezone", min_length=1, max_length=64),
+                user_id: str = Depends(get_current_user)):
         """Look-ahead burnout risk for the next 7 days from your habits + the Open-Meteo forecast. No AI cost."""
+        if (latitude is None) != (longitude is None):
+            raise HTTPException(422, "latitude and longitude must be provided together")
         try:
-            return companion.outlook(user_id).to_dict()
+            return companion.outlook(user_id, latitude, longitude, timezone_name).to_dict()
         except Exception as e:
             logger.exception("outlook failed")
             raise HTTPException(500, "Could not build the outlook. Please try again.") from e
 
     @router.post("/outlook/comment")
     def outlook_comment(body: OutlookCommentIn, user_id: str = Depends(limited_user)):
-        """Miku explains the outlook: Ollama suggests actions, Gemini speaks, Fish Audio voices it."""
+        """Miku explains the outlook using the configured AI provider, with optional voice."""
         try:
-            return companion.comment_on_outlook(user_id, speak=body.speak).to_dict()
+            return companion.comment_on_outlook(
+                user_id, speak=body.speak, latitude=body.latitude, longitude=body.longitude,
+                timezone_name=body.timezone,
+            ).to_dict()
+        except AllProvidersFailed as e:
+            raise HTTPException(503, "Miku's configured AI provider is unavailable; no template response was used.") from e
+        except ValueError as e:
+            logger.warning("miku returned an invalid outlook analysis: %s", e)
+            raise HTTPException(502, "Miku's AI response did not meet the data-grounding rules. Please try again.") from e
         except Exception as e:
             logger.exception("outlook comment failed")
             raise HTTPException(500, "Miku could not respond. Please try again.") from e
@@ -103,7 +134,13 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
 
     @router.post("/ask")
     def ask(body: MikuAskIn, user_id: str = Depends(limited_user)):
-        return companion.ask(user_id, body.question, speak=body.speak).to_dict()
+        try:
+            return companion.ask(user_id, body.question, speak=body.speak).to_dict()
+        except AllProvidersFailed as e:
+            raise HTTPException(503, "Miku's configured AI provider is unavailable; no template response was used.") from e
+        except Exception as e:
+            logger.exception("miku ask failed")
+            raise HTTPException(500, "Miku could not respond. Please try again.") from e
 
     @router.post("/speak")
     def speak(body: MikuSpeakIn, user_id: str = Depends(limited_user)):

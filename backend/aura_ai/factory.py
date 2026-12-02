@@ -31,11 +31,12 @@ def build_companion(settings: Optional[AISettings] = None, database_url: Optiona
     llm = HybridLLM(
         local=OllamaProvider(s.ollama_host, s.ollama_model, s.ollama_timeout),
         online=GeminiProvider(s.gemini_api_key, s.gemini_model, s.gemini_timeout),
+        personal_provider=s.miku_provider,
     )
     voice = FishAudioVoice(s.fish_api_key, s.fish_voice_id, s.fish_model, s.fish_format, s.fish_timeout)
     db_url = database_url or os.environ.get("DATABASE_URL", "")
     repo = UserContextRepository(db_url)
-    weather = OpenMeteoClient(s.weather_lat, s.weather_lon, s.weather_tz, s.weather_cache_seconds)
+    weather = OpenMeteoClient(timezone_name=s.weather_tz, cache_seconds=s.weather_cache_seconds)
     forecaster = RiskForecaster(predictor, weather, HabitRepository(db_url))
     return MikuCompanion(predictor, MikuPersona(knowledge), llm, voice, repo,
                          forecaster=forecaster, warehouse=StarSchemaWarehouse(db_url))

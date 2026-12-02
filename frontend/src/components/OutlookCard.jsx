@@ -5,8 +5,8 @@ import { miku } from '../api/miku.js'
 const LEVEL_COLOR = ['#c4f277', '#ffd477', '#ff83b7']
 const LEVEL_NAME = ['Low', 'Moderate', 'High']
 
-// Look-ahead risk: next 7 days from your habits + the Open-Meteo forecast (Davao).
-export default function OutlookCard({ voice, refreshKey }) {
+// Look-ahead risk: next 7 days from your habits + the Open-Meteo forecast.
+export default function OutlookCard({ voice, refreshKey, weatherLocation }) {
   const [outlook, setOutlook] = useState(null)
   const [error, setError] = useState('')
   const [comment, setComment] = useState(null)
@@ -15,21 +15,25 @@ export default function OutlookCard({ voice, refreshKey }) {
 
   useEffect(() => {
     let alive = true
-    setError('')
     miku
-      .outlook()
-      .then((o) => alive && setOutlook(o))
+      .outlook(weatherLocation)
+      .then((o) => {
+        if (alive) {
+          setError('')
+          setOutlook(o)
+        }
+      })
       .catch((e) => alive && setError(e.message))
     return () => {
       alive = false
     }
-  }, [refreshKey])
+  }, [refreshKey, weatherLocation])
 
   async function explain() {
     voice.unlock()
     setBusy(true)
     try {
-      const res = await miku.outlookComment(voice.enabled)
+      const res = await miku.outlookComment(voice.enabled, weatherLocation)
       setComment(res)
       if (res.audio_base64) {
         const a = { b64: res.audio_base64, mime: res.audio_mime }
@@ -114,7 +118,7 @@ export default function OutlookCard({ voice, refreshKey }) {
       </table>
 
       <p className="muted small">
-        {outlook.weather_live ? 'Forecast: Open-Meteo (live).' : 'No live forecast, assumed 30 C.'} {outlook.honest_note}
+        {outlook.weather_live ? 'Forecast: Open-Meteo (live).' : 'No live local forecast; 30 C is used as a model fallback, not an observation.'} {outlook.honest_note}
       </p>
 
       <button type="button" onClick={explain} disabled={busy}>

@@ -11,7 +11,7 @@ const CONTROLS = [
 const ZERO = { sleep_delta: 0, quality_delta: 0, caffeine_delta: 0, study_delta: 0, screen_delta: 0 }
 
 // "What if I slept 2 hours more?" Uses your last check-in and the existing /api/whatif.
-export default function WhatIfPanel({ lastInputs }) {
+export default function WhatIfPanel({ lastInputs, weatherLocation }) {
   const [deltas, setDeltas] = useState(ZERO)
   const [out, setOut] = useState(null)
   const [error, setError] = useState('')
@@ -31,7 +31,11 @@ export default function WhatIfPanel({ lastInputs }) {
     setBusy(true)
     setError('')
     try {
-      const body = { current: lastInputs }
+      const current = { ...lastInputs }
+      delete current.latitude
+      delete current.longitude
+      delete current.timezone
+      const body = { current, ...(weatherLocation || {}) }
       for (const c of CONTROLS) body[c.name] = Number(deltas[c.name])
       setOut(await api.whatif(body))
     } catch (err) {
@@ -70,7 +74,7 @@ export default function WhatIfPanel({ lastInputs }) {
             {' → '}
             <strong className={'risk-' + out.after.risk_label.toLowerCase()}>{out.after.risk_label}</strong>
           </p>
-          <p className="muted small">{out.aura_message}</p>
+          {out.aura_message && <p className="muted small">{out.aura_message}</p>}
         </div>
       )}
     </form>

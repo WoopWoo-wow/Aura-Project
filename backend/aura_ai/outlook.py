@@ -138,11 +138,20 @@ class RiskForecaster:
     def __init__(self, predictor: BurnoutPredictor, weather: WeatherSource, habits: HabitRepository, days: int = 7):
         self.predictor, self.weather, self.habits, self.days = predictor, weather, habits, days
 
-    def outlook(self, user_id: str) -> Outlook:
+    def outlook(self, user_id: str, latitude: Optional[float] = None,
+                longitude: Optional[float] = None, timezone_name: Optional[str] = None) -> Outlook:
         profile = self.habits.get(user_id)
         if profile is None:
             return Outlook("locked", f"Log at least {MIN_LOGS} full check-ins and I will look ahead for you.")
-        forecasts, live = self.weather.upcoming(self.days)
+        if latitude is None or longitude is None:
+            forecasts, live = self.weather.upcoming(self.days)
+        else:
+            forecasts, live = self.weather.upcoming(
+                self.days,
+                latitude=latitude,
+                longitude=longitude,
+                timezone_name=timezone_name,
+            )
         return self.project(profile, forecasts, live)
 
     # pure function: easy to test without a database or the internet

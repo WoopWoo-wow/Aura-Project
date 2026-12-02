@@ -22,7 +22,7 @@ function errorMessage(data, status) {
   return 'Request failed (' + status + ')'
 }
 
-async function request(path, { method = 'GET', body, auth = true } = {}) {
+async function request(path, { method = 'GET', body, auth = true, responseType = 'json' } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   const token = getToken()
   if (auth && token) headers.Authorization = 'Bearer ' + token
@@ -37,6 +37,8 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
   } catch {
     throw new Error('Cannot reach the server. Is the backend running?')
   }
+
+  if (responseType === 'blob' && res.ok) return res.blob()
 
   let data = null
   try {
@@ -58,6 +60,12 @@ export const api = {
   // daily use
   dashboard: () => request('/api/dashboard'),
   checkin: (body) => request('/api/checkin', { method: 'POST', body }),
+  calendar: (year, month) => request(`/api/calendar?year=${year}&month=${month}`),
+  exportHistory: () => request('/api/history/export', { responseType: 'blob' }),
+  bedtime: (wakeTime = '07:00', location) => {
+    const query = new URLSearchParams({ wake_time: wakeTime, ...(location || {}) })
+    return request(`/api/bedtime?${query}`)
+  },
   // smart features (UI for these comes later)
   predict: (body) => request('/api/predict', { method: 'POST', body }),
   whatif: (body) => request('/api/whatif', { method: 'POST', body }),

@@ -31,5 +31,7 @@ def test_checkin_then_insights():
             "caffeine_intake": 1, "sleep_quality": 7}
     c = client.post("/api/checkin", json=body, headers=h)
     assert c.status_code == 200
+    assert c.json()["aura_message"] is None
+    assert c.json()["dashboard"]["companion_message"] is None
     i = client.get("/api/insights", headers=h)
     assert i.status_code == 200

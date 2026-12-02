@@ -17,7 +17,7 @@ export default function AuraCard({ mood, message, points }) {
         </div>
       </div>
       <div className="bubble">
-        <p>{message || 'Hmph. Log your day so I can see how badly you are doing.'}</p>
+        <p>{message || "Miku's AI analysis will appear after your daily check-in."}</p>
       </div>
     </div>
   )

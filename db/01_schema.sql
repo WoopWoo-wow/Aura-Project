@@ -49,6 +49,7 @@ create or replace function fn_update_mood() returns trigger as $$
 declare
   target numeric;
   new_mood text;
+  point_delta int;
 begin
   select target_sleep_hours into target from users where user_id = new.user_id;
 
@@ -60,9 +61,16 @@ begin
     else 'strict'
   end;
 
+  if tg_op = 'INSERT' then
+    point_delta := case when new.hours_slept >= target then 2 else 0 end;
+  else
+    point_delta := case when new.hours_slept >= target then 2 else 0 end
+                   - case when old.hours_slept >= target then 2 else 0 end;
+  end if;
+
   update users
   set current_mood_state = new_mood,
-      affection_points = affection_points + case when new.hours_slept >= target then 2 else 0 end
+      affection_points = greatest(0, affection_points + point_delta)
   where user_id = new.user_id;
 
   return new;

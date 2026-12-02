@@ -34,6 +34,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const requestId = useRef(0) // ignore Miku replies that belong to an older check-in
   const [tab, setTab] = useState('today')
   const [lastInputs, setLastInputs] = useState(null) // what the user entered last, for What-if
+  const [weatherLocation, setWeatherLocation] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0) // bumps after each check-in so other tabs reload
 
   useEffect(() => {
@@ -69,6 +70,11 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       setResult(res)
       setDash(res.dashboard)
       setLastInputs(data)
+      setWeatherLocation(
+        data.latitude != null && data.longitude != null
+          ? { latitude: data.latitude, longitude: data.longitude, timezone: data.timezone }
+          : null,
+      )
       setRefreshKey((k) => k + 1)
       runMiku(data) // not awaited: the dashboard shows now, Miku joins when she is ready
     } catch (err) {
@@ -178,8 +184,8 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
 
       {tab === 'outlook' && (
         <div className="grid">
-          <OutlookCard voice={voice} refreshKey={refreshKey} />
-          <WhatIfPanel lastInputs={lastInputs} />
+          <OutlookCard voice={voice} refreshKey={refreshKey} weatherLocation={weatherLocation} />
+          <WhatIfPanel lastInputs={lastInputs} weatherLocation={weatherLocation} />
         </div>
       )}
 
