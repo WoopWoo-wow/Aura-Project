@@ -1,154 +1,176 @@
-# AURA: Student Burnout and Sleep Companion
+# AURA backend
 
-AURA is a web app that helps students notice burnout early. Each day a student logs a short
-check-in (sleep, sleep quality, study hours, screen time, caffeine). The backend adds the live
-Davao City weather, a machine learning model predicts burnout risk, and AURA, a tsundere
-persona, reacts. The warmer or colder her tone depends on affection points, which grow when a
-student's honest logs look healthy. The app also explains the risk, simulates "what if" changes,
-estimates a sleep recovery plan, recommends tonight's bedtime from the weather forecast, and
-shows personal patterns from the student's own logs.
+AURA is a student sleep and burnout-awareness app. The backend combines a FastAPI API,
+PostgreSQL check-in history, a scikit-learn risk model, weather data, and an optional AI
+companion called Miku.
 
-Course: Integrated IT Project (Full Stack Web Development, Systems Integration and Architecture,
-Advanced Database Systems, Application Development and Emerging Technologies).
-SDG alignment: SDG 3, Good Health and Well-being.
+## What is implemented
 
-## Tech stack
+- Account registration/login with bcrypt password hashing and 24-hour JWTs.
+- Daily check-ins, burnout-risk estimates, and a dashboard with recent history.
+- What-if predictions, sleep recovery guidance, personal insights, and bedtime guidance.
+- Miku's recommendations and replies using Ollama (local) and Gemini (online), with
+  template responses if both providers fail.
+- Optional Fish Audio speech synthesis. If voice is unavailable, text replies still work.
+- Seven-day risk outlook using recent habits and Open-Meteo weather. If weather is
+  unavailable, the outlook uses an assumed 30°C and reports that the forecast is not live.
+- Optional star-schema analytics, loaded from the check-in history.
 
-| Part | Technology |
-|---|---|
-| Frontend | React, Vite, React Router |
-| Backend / custom API | Python, FastAPI, Uvicorn |
-| Operational database | PostgreSQL on Neon (psycopg) |
-| Machine learning | scikit-learn (Random Forest), pandas, joblib |
-| External API | Open-Meteo (weather and forecast) |
-| Security | bcrypt password hashing, JWT login tokens, secrets in .env |
+The burnout model is an awareness aid, not a clinical assessment. Its labels are based on
+heuristic rules, and the training data is not a validated measure of real-world burnout.
 
-## Project structure
+## Requirements
 
-```
-backend/     FastAPI app (main.py), model file, seed_demo.py, requirements.txt, .env.example
-csv/         dataset, train_model.py, compare_models.py, experiments
-db/          SQL scripts (run in order)
-frontend/    React app
-frontend-prototype/   old single-file prototype (design reference only)
-docs/        diagrams (warehouse star schema)
-```
+- Python 3.11, 3.12, or 3.13
+- Node.js 20.19+ or 22.12+ for the React frontend
+- PostgreSQL (the project has been set up to use Neon)
+- Optional: Ollama for local AI responses; Gemini and Fish Audio API keys for their
+  respective online AI and voice features
 
-## Setup (first time)
+## Setup on Windows
 
-Requirements: Python 3.11 or newer, Node.js (Vite needs 20.19+ or 22.12+), a free Neon database.
+From the repository root, create a Neon database and run the SQL files in order:
 
-### 1. Database
-1. Create a Neon project and copy its connection string.
-2. In the Neon SQL editor, run these files in order:
-   `db/01_schema.sql`, then `db/02_auth.sql`, then `db/03_insights_columns.sql`.
+1. `db/01_schema.sql`
+2. `db/02_auth.sql`
+3. `db/03_insights_columns.sql`
 
-### 2. Backend
-```
+In PowerShell, set up the backend:
+
+```powershell
 cd backend
-python -m venv .venv
+powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
+Copy-Item .env.example .env
+```
+
+Edit `backend/.env` and set `DATABASE_URL` and a strong `JWT_SECRET`. Add optional AI
+settings from `.env.ai.example` as needed:
+
+```dotenv
+DATABASE_URL=your_neon_connection_string
+JWT_SECRET=a-long-random-secret
+```
+
+Keep the `.env` file private; do not commit real credentials. It can also contain optional
+settings for Ollama, Gemini, Fish Audio, and the frontend origin. If you already have a
+`.env`, update it rather than replacing it.
+
+The backend needs `burnout_model.pkl` beside `main.py`. If it is not there, train or copy the
+model before starting the API. From `backend/`, for example:
+
+```powershell
+python ..\csv\train_model.py
+Copy-Item ..\csv\burnout_model.pkl .\burnout_model.pkl
+```
+
+For local AI responses, install Ollama, then download the configured model and start Ollama:
+
+```powershell
+ollama pull llama3.2:latest
+ollama serve
+```
+
+In another backend terminal, activate the virtual environment and start the app:
+
+```powershell
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-Copy `.env.example` to a new file named `.env` and fill in the values:
-```
-DATABASE_URL=postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require
-JWT_SECRET=<a long random string>
-```
-Generate a secret with: `python -c "import secrets; print(secrets.token_hex(32))"`
-Never commit `.env`. Each teammate uses their own `.venv` and `.env`.
-
-The trained model `burnout_model.pkl` must be inside `backend/`. To rebuild it:
-```
-cd csv
-python train_model.py
-copy burnout_model.pkl ..\backend\burnout_model.pkl
+uvicorn main_ai:app --reload
 ```
 
-### 3. Frontend
+Use `main_ai:app` for the current frontend and Miku routes. It includes the existing API
+and adds `/api/miku/*`. The older `main:app` entry point does not include Miku.
+
+Open <http://127.0.0.1:8000/docs> for interactive API documentation.
+
+### Optional star-schema analytics
+
+After the database setup above, run this once from `backend/`:
+
+```powershell
+python load_star.py
 ```
-cd frontend
-npm install
-```
-Create `frontend/.env` with one line:
-```
+
+It installs/refreshes the star schema using `db/04_star_schema.sql`. The weather analytics
+endpoint reports that the schema is not installed until this step has completed.
+
+## Frontend
+
+Configure `frontend/.env`:
+
+```dotenv
 VITE_API_URL=http://127.0.0.1:8000
 ```
 
-## Run the app (two terminals)
+Then run:
 
-Terminal 1, backend:
-```
-cd backend
-.\.venv\Scripts\Activate.ps1
-uvicorn main:app --reload
-```
-API documentation and testing page: http://127.0.0.1:8000/docs
-
-Terminal 2, frontend:
-```
+```powershell
 cd frontend
+npm install
 npm run dev
 ```
-Open http://localhost:5173. Check that the prompt ends in the right folder before each command.
-After changing a `.env` file, stop the server (Ctrl + C) and start it again.
 
-## Demo account (synthetic data)
-
-From the `backend` folder, with the `.venv` active:
-```
-python seed_demo.py
-```
-Log in with username `demo` and password `demo12345`. The 14 days of check-ins are generated
-for demonstration. They are synthetic, not real observations.
+The frontend currently uses the Miku dashboard. Set `FRONTEND_ORIGINS` in `backend/.env`
+to the frontend's origin if it differs from the default local Vite addresses.
 
 ## API overview
 
-All endpoints except register and login need a login token (`Authorization: Bearer <token>`).
+All endpoints require a valid login token except registration and login.
 
 | Endpoint | Purpose |
 |---|---|
-| POST /api/auth/register, POST /api/auth/login | Create account, log in |
-| GET /api/me | Current user |
-| GET /api/dashboard | Today's state, mood, affection, last 7 days |
-| POST /api/checkin | Save the daily check-in, run the model, return risk, reasons and AURA's message |
-| POST /api/predict | Risk only, nothing saved |
-| POST /api/whatif | Re-run the model with changed inputs |
-| GET /api/recovery | Nights of extra sleep needed to clear sleep debt |
-| GET /api/insights | 3-day recap and personal pattern cards (unlock at 7 check-ins) |
-| GET /api/bedtime | Recommended bedtime from wake time, sleep debt and tonight's forecast |
-| POST /api/sleep | Older, smaller version of check-in |
+| `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
+| `GET /api/me` | Return the logged-in user's profile |
+| `GET /api/dashboard` | Today's status and recent check-ins |
+| `POST /api/checkin` | Save a check-in and return risk/reaction data |
+| `POST /api/predict` | Estimate risk without saving a check-in |
+| `POST /api/whatif` | Estimate risk for changed inputs |
+| `GET /api/recovery` | Sleep recovery guidance |
+| `GET /api/insights` | Personal recap and patterns |
+| `GET /api/bedtime` | Bedtime recommendation |
+| `POST /api/sleep` | Legacy, smaller sleep-log endpoint |
+| `POST /api/miku/react` | Generate Miku's check-in response |
+| `POST /api/miku/ask` | Ask Miku a question |
+| `POST /api/miku/speak` | Convert supplied text to audio |
+| `GET /api/miku/outlook` | Build a seven-day risk outlook |
+| `POST /api/miku/outlook/comment` | Get Miku's explanation of the outlook |
+| `GET /api/miku/analytics/weather` | Read weather-band analytics |
+| `GET /api/miku/knowledge` | Read the model facts supplied to Miku |
+| `GET /api/miku/status` | Check AI, voice, and model status |
 
-## Machine learning
+AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
+(20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
+then requests Miku's reaction separately through `/api/miku/react`.
 
-- Data: a public 500-row student sleep dataset in `csv/student_sleep_patterns.csv`
-  (add the source link and license here).
-- The dataset has no real burnout column, so the label is built from simple rules in
-  `csv/train_model.py`, and the training temperature is simulated.
-- `csv/compare_models.py` compares Logistic Regression, Decision Tree and Random Forest with
-  5-fold cross-validation and writes `csv/model_comparison.txt`.
-- Current results: Random Forest and Decision Tree F1 about 0.91, Logistic Regression 0.81,
-  baseline 0.23. High-risk recall on the test split is 0.74 (improvement planned).
+## Demo account
 
-## Known limitations
+To seed synthetic demo history, run from `backend/`:
 
-- The model learns the rules used to create the label, so scores show how well it learns those
-  rules, not real-world burnout prediction.
-- Check-ins are self-reported. Weather and bedtime adjustments are simple heuristics.
-- Demo data and the training temperature are synthetic.
-- The app runs locally; public hosting is not set up.
+```powershell
+python seed_demo.py
+```
 
-## Planned work
+This creates/resets the `demo` account with generated data. Credentials are printed by the
+script; do not use this demo account for real or deployed environments.
 
-Data warehouse (star schema in `docs/aura-star-schema.drawio`) and ETL with data quality checks,
-algorithm improvement experiment, unit, integration and load tests, code inspection record,
-Build vs Adopt matrix, architecture diagram, optional Gemini persona and voice.
+## Tests
 
-## Team and contributions
+From `backend/`, with the virtual environment active:
 
-Add each member's name, role and main contributions here. Git history shows individual commits.
+```powershell
+python -m pytest tests -q
+```
 
-## Credits and licenses
+The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a database.
 
-List the dataset source, libraries (FastAPI, scikit-learn, React, Vite and others) and the
-Open-Meteo API with their licenses and attribution requirements.
+## Limitations
+
+- The model learns heuristic labels derived from the training dataset; its scores do not
+  establish real-world or clinical burnout accuracy.
+- Check-in data is self-reported, and weather/bedtime guidance uses simplified rules.
+- The default weather location is Davao City; configure `WEATHER_LAT`, `WEATHER_LON`, and
+  `WEATHER_TZ` to change it.
+- If all AI providers are unavailable, Miku uses built-in templates. If live weather is
+  unavailable, the outlook uses assumed weather. These fallbacks do not prevent unrelated
+  database or server errors.
+- Public deployment is not configured. Before deployment, set restrictive frontend origins,
+  protect secrets, and review the security and privacy setup.
