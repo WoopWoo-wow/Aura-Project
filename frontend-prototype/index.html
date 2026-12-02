@@ -13,8 +13,8 @@
   <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 max-w-md w-full shadow-2xl">
       <div class="text-center mb-6">
-        <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-rose-500/20 border border-rose-500/40 text-3xl mb-3">
-          😤z
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-rose-500/20 border border-rose-500/40 text-sm font-bold tracking-widest text-rose-300 mb-3">
+          AURA
         </div>
         <h1 class="text-2xl font-bold tracking-tight text-white">AURA</h1>
         <p class="text-sm text-slate-400 mt-1">"D-Don't keep me waiting. Log in already!"</p>
@@ -47,7 +47,9 @@
   <div id="onboarding-screen" class="hidden min-h-screen flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-rose-500/40 rounded-2xl p-8 max-w-md w-full shadow-2xl">
       <div class="flex items-center gap-3 mb-4">
-        <span class="text-4xl">😒</span>
+        <div class="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold uppercase tracking-wider text-slate-300">
+          NEW
+        </div>
         <div>
           <span class="text-xs uppercase tracking-wider text-rose-400 font-semibold">First-Time Check-In</span>
           <h2 class="text-lg font-bold text-white">"Hmph. A new face?"</h2>
@@ -100,7 +102,7 @@
       <div class="flex flex-wrap items-center gap-3">
         <!-- Weather Pill + Simulator -->
         <div class="flex items-center gap-2 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-sm">
-          <span id="weather-icon">☀️</span>
+          <span id="weather-icon" class="text-xs font-bold uppercase tracking-wider text-amber-300">CLEAR</span>
           <span>Davao City: <strong id="weather-temp" class="text-amber-300">31.0°C</strong></span>
           <span id="heat-tag" class="hidden text-[10px] uppercase bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold">
             Heat Alert
@@ -115,7 +117,7 @@
 
         <!-- Affection Meter -->
         <div class="flex items-center gap-2 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-sm">
-          <span>💖 Affection: <strong id="affection-pts">5</strong> pts</span>
+          <span>Affection: <strong id="affection-pts">5</strong> pts</span>
           <span id="affection-tier" class="text-xs uppercase px-2 py-0.5 rounded bg-slate-700 text-slate-200 font-semibold">
             Neutral
           </span>
@@ -140,8 +142,8 @@
           title="Click AURA for a study tip!">
           <div class="flex items-center gap-4 mb-4">
             <div id="aura-avatar"
-              class="w-20 h-20 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center text-5xl shadow-inner">
-              😒
+              class="w-20 h-20 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold uppercase tracking-wider text-slate-300 text-center px-2 shadow-inner">
+              HMPH
             </div>
             <div>
               <div class="flex items-center gap-2">
@@ -258,11 +260,11 @@
           <div class="bg-slate-800/50 p-3.5 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div>
               <span class="text-sm block">Caffeine Intake</span>
-              <span class="text-xs text-slate-400">Click cups to adjust (0–10)</span>
+              <span class="text-xs text-slate-400">Adjust cups (0–10)</span>
             </div>
             <div class="flex items-center gap-2">
               <button type="button" id="caf-minus" class="w-8 h-8 rounded-lg bg-slate-700 hover:bg-slate-600 font-bold cursor-pointer">-</button>
-              <span id="caf-cups-display" class="text-lg tracking-widest px-2">☕☕</span>
+              <span id="caf-cups-display" class="text-xs font-mono tracking-wider text-amber-300 px-2">[II]</span>
               <span class="text-sm font-bold text-amber-300">(<span id="val-caffeine">2</span> cups)</span>
               <button type="button" id="caf-plus" class="w-8 h-8 rounded-lg bg-slate-700 hover:bg-slate-600 font-bold cursor-pointer">+</button>
             </div>
@@ -296,11 +298,11 @@
     let chartInstance = null;
 
     const MOOD_CONFIG = {
-      flustered_praise: { avatar: "😳", border: "border-pink-500", label: "flustered praise" },
-      neutral:          { avatar: "😒", border: "border-slate-600", label: "neutral" },
-      worried:          { avatar: "😟", border: "border-amber-500", label: "worried" },
-      annoyed:          { avatar: "😤", border: "border-orange-500", label: "annoyed" },
-      strict:           { avatar: "💢", border: "border-rose-600", label: "strict" }
+      flustered_praise: { avatar: "BLUSH", border: "border-pink-500", label: "flustered praise" },
+      neutral:          { avatar: "HMPH",  border: "border-slate-600", label: "neutral" },
+      worried:          { avatar: "ALERT", border: "border-amber-500", label: "worried" },
+      annoyed:          { avatar: "SIGH",  border: "border-orange-500", label: "annoyed" },
+      strict:           { avatar: "STRICT",border: "border-rose-600", label: "strict" }
     };
 
     const POKE_TIPS = [
@@ -338,7 +340,7 @@
     function updateWeatherUI() {
       const temp = getActiveTemp();
       document.getElementById("weather-temp").textContent = `${temp.toFixed(1)}°C`;
-      document.getElementById("weather-icon").textContent = temp >= 32 ? "🔥" : temp <= 27 ? "🌧️" : "☀️";
+      document.getElementById("weather-icon").textContent = temp >= 32 ? "HOT" : temp <= 27 ? "RAIN" : "CLEAR";
       document.getElementById("heat-tag").classList.toggle("hidden", temp < 32);
     }
 
@@ -452,7 +454,8 @@
 
     function updateCaffeineUI() {
       document.getElementById("val-caffeine").textContent = caffeineCount;
-      document.getElementById("caf-cups-display").textContent = caffeineCount === 0 ? "💧" : "☕".repeat(Math.min(caffeineCount, 6)) + (caffeineCount > 6 ? "+" : "");
+      document.getElementById("caf-cups-display").textContent =
+        caffeineCount === 0 ? "[0]" : `[${"I".repeat(Math.min(caffeineCount, 6))}${caffeineCount > 6 ? "+" : ""}]`;
     }
     document.getElementById("caf-minus").addEventListener("click", () => { if (caffeineCount > 0) { caffeineCount--; updateCaffeineUI(); } });
     document.getElementById("caf-plus").addEventListener("click", () => { if (caffeineCount < 10) { caffeineCount++; updateCaffeineUI(); } });
