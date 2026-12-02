@@ -13,12 +13,19 @@ export default function LoginPage({ theme, onToggleTheme }) {
 
   if (user) return <Navigate to="/" replace />
 
+  function clearFields() {
+    setUsername('')
+    setPassword('')
+    setError('')
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
       await login(username, password)
+      clearFields()
       navigate('/')
     } catch (err) {
       setError(err.message)
@@ -36,18 +43,27 @@ export default function LoginPage({ theme, onToggleTheme }) {
 
         <label>
           Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <input
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+          />
         </label>
         <label>
           Password
           <input
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
         </label>
 
+        <button className="secondary clear-login" type="button" onClick={clearFields} disabled={busy}>
+          Clear fields
+        </button>
         {error && <p className="error">{error}</p>}
         <button type="submit" disabled={busy}>
           {busy ? 'Logging in...' : 'Log in'}
