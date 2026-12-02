@@ -81,8 +81,10 @@ Terminal 1, backend:
 ```
 cd backend
 .\.venv\Scripts\Activate.ps1
-uvicorn main:app --reload
+uvicorn main_ai:app --reload
 ```
+The frontend uses Miku's API, so start `main_ai:app` rather than `main:app`. See
+[backend/AI_SETUP.md](../backend/AI_SETUP.md) for Miku-specific setup.
 API documentation and testing page: http://127.0.0.1:8000/docs
 
 Terminal 2, frontend:

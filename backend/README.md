@@ -50,8 +50,10 @@ DATABASE_URL=your_neon_connection_string
 
 Run:
 ```bash
-uvicorn main:app --reload
+uvicorn main_ai:app --reload
 ```
+The frontend uses Miku's API, so start `main_ai:app` rather than `main:app`. For Miku-specific
+setup, see [AI_SETUP.md](AI_SETUP.md).
 Open http://localhost:8000/docs to test the API.
 
 ## Project Structure
