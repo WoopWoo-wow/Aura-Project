@@ -1,62 +1,176 @@
-# AURA: Adaptive User Routine & Accountability
+# AURA backend
 
-A persona-driven behavioral analytics and student productivity app. It tracks sleep, focus and daily habits, finds patterns between them, and reacts through a strict-but-caring "tsundere" AI companion whose mood comes from your real data.
+AURA is a student sleep and burnout-awareness app. The backend combines a FastAPI API,
+PostgreSQL check-in history, a scikit-learn risk model, weather data, and an optional AI
+companion called Miku.
 
-## Status
-Work in progress.
+## What is implemented
 
-- [x] PostgreSQL schema with triggers and a view (Neon)
-- [x] FastAPI backend: `GET /api/dashboard`, `POST /api/sleep`
-- [x] Sleep-debt and companion-mood triggers
-- [ ] React frontend (Morning Check-In screen)
-- [ ] Focus timer and distraction tracking
-- [ ] Evening habits and streaks
-- [ ] Gemini-powered companion dialogue
-- [ ] Analytics hub and scikit-learn burnout model
-- [ ] Authentication (JWT) and cloud deployment
+- Account registration/login with bcrypt password hashing and 24-hour JWTs.
+- Daily check-ins, burnout-risk estimates, and a dashboard with recent history.
+- What-if predictions, sleep recovery guidance, personal insights, and bedtime guidance.
+- Miku's recommendations and replies using Ollama (local) and Gemini (online), with
+  template responses if both providers fail.
+- Optional Fish Audio speech synthesis. If voice is unavailable, text replies still work.
+- Seven-day risk outlook using recent habits and Open-Meteo weather. If weather is
+  unavailable, the outlook uses an assumed 30°C and reports that the forecast is not live.
+- Optional star-schema analytics, loaded from the check-in history.
 
-## Tech Stack
-| Layer | Tools |
-|---|---|
-| Database | PostgreSQL on Neon (triggers, views, PL/pgSQL) |
-| Backend | Python, FastAPI, psycopg |
-| Frontend | React, Vite, Tailwind CSS, Recharts (planned) |
-| ML / AI | scikit-learn, Gemini API (planned) |
+The burnout model is an awareness aid, not a clinical assessment. Its labels are based on
+heuristic rules, and the training data is not a validated measure of real-world burnout.
 
-## How it works
-1. A sleep log is sent to `POST /api/sleep`.
-2. A database trigger calculates 7-day cumulative sleep debt.
-3. A second trigger updates the companion's mood and affection points.
-4. `GET /api/dashboard` returns the stats and a companion message based on the real numbers.
+## Requirements
 
-## Setup
+- Python 3.11, 3.12, or 3.13
+- Node.js 20.19+ or 22.12+ for the React frontend
+- PostgreSQL (the project has been set up to use Neon)
+- Optional: Ollama for local AI responses; Gemini and Fish Audio API keys for their
+  respective online AI and voice features
 
-### Database
-1. Create a free project at [neon.com](https://neon.com).
-2. Run `db/01_schema.sql` in the Neon SQL Editor.
+## Setup on Windows
 
-### Backend
-```bash
+From the repository root, create a Neon database and run the SQL files in order:
+
+1. `db/01_schema.sql`
+2. `db/02_auth.sql`
+3. `db/03_insights_columns.sql`
+
+In PowerShell, set up the backend:
+
+```powershell
 cd backend
-python -m venv .venv
-.venv\Scripts\Activate.ps1      # Windows PowerShell
-pip install -r requirements.txt
+powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
+Copy-Item .env.example .env
 ```
 
-Create `backend/.env`:
-```
+Edit `backend/.env` and set `DATABASE_URL` and a strong `JWT_SECRET`. Add optional AI
+settings from `.env.ai.example` as needed:
+
+```dotenv
 DATABASE_URL=your_neon_connection_string
+JWT_SECRET=a-long-random-secret
 ```
 
-Run:
-```bash
-uvicorn main:app --reload
-```
-Open http://localhost:8000/docs to test the API.
+Keep the `.env` file private; do not commit real credentials. It can also contain optional
+settings for Ollama, Gemini, Fish Audio, and the frontend origin. If you already have a
+`.env`, update it rather than replacing it.
 
-## Project Structure
+The backend needs `burnout_model.pkl` beside `main.py`. If it is not there, train or copy the
+model before starting the API. From `backend/`, for example:
+
+```powershell
+python ..\csv\train_model.py
+Copy-Item ..\csv\burnout_model.pkl .\burnout_model.pkl
 ```
-backend/    FastAPI app
-db/         SQL schema, triggers and views
-frontend/   React app (coming soon)
+
+For local AI responses, install Ollama, then download the configured model and start Ollama:
+
+```powershell
+ollama pull llama3.2:latest
+ollama serve
 ```
+
+In another backend terminal, activate the virtual environment and start the app:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+uvicorn main_ai:app --reload
+```
+
+Use `main_ai:app` for the current frontend and Miku routes. It includes the existing API
+and adds `/api/miku/*`. The older `main:app` entry point does not include Miku.
+
+Open <http://127.0.0.1:8000/docs> for interactive API documentation.
+
+### Optional star-schema analytics
+
+After the database setup above, run this once from `backend/`:
+
+```powershell
+python load_star.py
+```
+
+It installs/refreshes the star schema using `db/04_star_schema.sql`. The weather analytics
+endpoint reports that the schema is not installed until this step has completed.
+
+## Frontend
+
+Configure `frontend/.env`:
+
+```dotenv
+VITE_API_URL=http://127.0.0.1:8000
+```
+
+Then run:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend currently uses the Miku dashboard. Set `FRONTEND_ORIGINS` in `backend/.env`
+to the frontend's origin if it differs from the default local Vite addresses.
+
+## API overview
+
+All endpoints require a valid login token except registration and login.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
+| `GET /api/me` | Return the logged-in user's profile |
+| `GET /api/dashboard` | Today's status and recent check-ins |
+| `POST /api/checkin` | Save a check-in and return risk/reaction data |
+| `POST /api/predict` | Estimate risk without saving a check-in |
+| `POST /api/whatif` | Estimate risk for changed inputs |
+| `GET /api/recovery` | Sleep recovery guidance |
+| `GET /api/insights` | Personal recap and patterns |
+| `GET /api/bedtime` | Bedtime recommendation |
+| `POST /api/sleep` | Legacy, smaller sleep-log endpoint |
+| `POST /api/miku/react` | Generate Miku's check-in response |
+| `POST /api/miku/ask` | Ask Miku a question |
+| `POST /api/miku/speak` | Convert supplied text to audio |
+| `GET /api/miku/outlook` | Build a seven-day risk outlook |
+| `POST /api/miku/outlook/comment` | Get Miku's explanation of the outlook |
+| `GET /api/miku/analytics/weather` | Read weather-band analytics |
+| `GET /api/miku/knowledge` | Read the model facts supplied to Miku |
+| `GET /api/miku/status` | Check AI, voice, and model status |
+
+AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
+(20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
+then requests Miku's reaction separately through `/api/miku/react`.
+
+## Demo account
+
+To seed synthetic demo history, run from `backend/`:
+
+```powershell
+python seed_demo.py
+```
+
+This creates/resets the `demo` account with generated data. Credentials are printed by the
+script; do not use this demo account for real or deployed environments.
+
+## Tests
+
+From `backend/`, with the virtual environment active:
+
+```powershell
+python -m pytest tests -q
+```
+
+The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a database.
+
+## Limitations
+
+- The model learns heuristic labels derived from the training dataset; its scores do not
+  establish real-world or clinical burnout accuracy.
+- Check-in data is self-reported, and weather/bedtime guidance uses simplified rules.
+- The default weather location is Davao City; configure `WEATHER_LAT`, `WEATHER_LON`, and
+  `WEATHER_TZ` to change it.
+- If all AI providers are unavailable, Miku uses built-in templates. If live weather is
+  unavailable, the outlook uses assumed weather. These fallbacks do not prevent unrelated
+  database or server errors.
+- Public deployment is not configured. Before deployment, set restrictive frontend origins,
+  protect secrets, and review the security and privacy setup.

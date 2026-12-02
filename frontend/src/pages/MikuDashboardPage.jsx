@@ -10,6 +10,7 @@ import InsightsPanel from '../components/InsightsPanel.jsx'
 import MikuCard from '../components/MikuCard.jsx'
 import OutlookCard from '../components/OutlookCard.jsx'
 import RiskCard from '../components/RiskCard.jsx'
+import ThemeToggle from '../components/ThemeToggle.jsx'
 import WhatIfPanel from '../components/WhatIfPanel.jsx'
 import '../miku.css'
 
@@ -20,7 +21,7 @@ const TABS = [
 ]
 
 // Same as DashboardPage, plus Miku. The old page is untouched; App.jsx decides which one is used.
-export default function MikuDashboardPage() {
+export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const { user, logout } = useAuth()
   const voice = useMikuVoice()
   const [dash, setDash] = useState(null)
@@ -105,23 +106,48 @@ export default function MikuDashboardPage() {
   return (
     <div className="page">
       <header className="topbar">
-        <h1>AURA</h1>
+        <div className="brand">
+          <span className="brand-symbol" aria-hidden="true">✦</span>
+          <div>
+            <h1>AURA</h1>
+            <p>sleep, in better balance</p>
+          </div>
+        </div>
         <div className="topbar-right">
-          <span>Hi, {user.display_name || user.username}</span>
+          <span className="user-greeting">
+            <span className="status-dot" aria-hidden="true" />
+            Hey, {user.display_name || user.username}
+          </span>
           <button className="secondary" onClick={logout}>
             Log out
           </button>
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
       </header>
 
       {error && <p className="error">{error}</p>}
 
-      <nav className="tabs">
+      <section className="page-intro">
+        <div>
+          <p className="eyebrow"><span aria-hidden="true">✳</span> YOUR REST, IN REAL TIME</p>
+          <h2>Make room for <em>better rest.</em></h2>
+          <p className="intro-copy">
+            A softer way to check in, understand your sleep debt, and find your rhythm again.
+          </p>
+        </div>
+        <div className="intro-note">
+          <span className="moon-mark" aria-hidden="true">☾</span>
+          <span>Small steps count.<br /><strong>Rest is productive.</strong></span>
+        </div>
+      </section>
+
+      <nav className="tabs" aria-label="Dashboard sections">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             className={'tab' + (tab === t.id ? ' tab-active' : '')}
+            aria-current={tab === t.id ? 'page' : undefined}
             onClick={() => setTab(t.id)}
           >
             {t.label}

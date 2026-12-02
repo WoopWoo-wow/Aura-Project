@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
+import ThemeToggle from '../components/ThemeToggle.jsx'
 
-export default function RegisterPage() {
+export default function RegisterPage({ theme, onToggleTheme }) {
   const { user, register } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({
@@ -37,6 +38,7 @@ export default function RegisterPage() {
 
   return (
     <div className="auth-wrap">
+      <ThemeToggle theme={theme} onToggle={onToggleTheme} />
       <form className="card auth-card" onSubmit={handleSubmit}>
         <h1>New here?</h1>
         <p className="muted">Tell me the basics so I can track your terrible sleep.</p>

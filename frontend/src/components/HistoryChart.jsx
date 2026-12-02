@@ -23,13 +23,15 @@ export default function HistoryChart({ history }) {
       <div className="chart-box">
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
-            <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
-            <XAxis dataKey="day" stroke="#94a3b8" fontSize={12} />
-            <YAxis stroke="#94a3b8" fontSize={12} />
-            <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8 }} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Line type="monotone" dataKey="sleep" name="Sleep (h)" stroke="#6ee7b7" strokeWidth={2} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="debt" name="Sleep debt (h)" stroke="#f43f5e" strokeWidth={2} dot={{ r: 3 }} />
+            <CartesianGrid stroke="rgba(233, 225, 255, 0.1)" strokeDasharray="3 5" />
+            <XAxis dataKey="day" stroke="#a7a0b7" fontSize={11} tickLine={false} axisLine={false} />
+            <YAxis stroke="#a7a0b7" fontSize={11} tickLine={false} axisLine={false} />
+            <Tooltip
+              contentStyle={{ background: '#201b2d', border: '1px solid rgba(233, 225, 255, 0.14)', borderRadius: 12, color: '#f5f2ff' }}
+            />
+            <Legend wrapperStyle={{ fontSize: 11, color: '#a7a0b7' }} />
+            <Line type="monotone" dataKey="sleep" name="Sleep (h)" stroke="#c4f277" strokeWidth={2.5} dot={{ r: 3, fill: '#c4f277', strokeWidth: 0 }} activeDot={{ r: 5 }} />
+            <Line type="monotone" dataKey="debt" name="Sleep debt (h)" stroke="#ff83b7" strokeWidth={2.5} dot={{ r: 3, fill: '#ff83b7', strokeWidth: 0 }} activeDot={{ r: 5 }} />
           </LineChart>
         </ResponsiveContainer>
       </div>

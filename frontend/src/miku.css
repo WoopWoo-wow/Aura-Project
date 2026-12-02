@@ -1,31 +1,22 @@
-/* Miku panel styles. Imported by MikuDashboardPage so index.css stays untouched. */
-.miku-card { border-color: #4c1d95; }
-.miku-toggle { display: flex; align-items: center; gap: 0.4rem; margin: 0; color: #cbd5e1; }
-.miku-toggle input { width: auto; margin: 0; accent-color: #f43f5e; }
-.miku-thought { font-style: italic; color: #c4b5fd; margin: 0.5rem 0; }
-.miku-h { font-size: 0.9rem; margin: 0.9rem 0 0.4rem; color: #cbd5e1; }
-.miku-recs { margin: 0; padding-left: 1.2rem; line-height: 1.6; }
-.miku-badges { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.8rem; }
-.miku-badge { color: #c4b5fd; }
-.miku-card .miku-play { margin-top: 0.9rem; display: block; }
-.miku-card .miku-section > button.secondary { margin-top: 0.4rem; }
-.miku-answer { margin-top: 0.9rem; }
-.miku-answer p + p { margin-top: 0.4rem; }
-.miku-ask { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.9rem; }
-.miku-ask input { margin: 0; }
-.miku-section { margin-top: 0.9rem; }
-.knowledge { margin-top: 0.75rem; }
-.knowledge ul { padding-left: 1.2rem; }
+.miku-card { border-color: rgba(135, 226, 220, 0.2); }
+.miku-toggle { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--muted); }
+.miku-toggle input { width: auto; margin: 0; }
+.miku-thought { margin: 10px 0; color: var(--lilac); font-style: italic; }
+.miku-h { margin: 16px 0 8px; color: var(--cyan); font-size: 12px; }
+.miku-recs { margin: 0; padding-left: 18px; color: #ddd7e8; font-size: 12px; line-height: 1.7; }
+.miku-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.miku-badge { color: var(--cyan); }
+.miku-card .miku-play { display: block; margin-top: 12px; }
+.miku-card .miku-section > button.secondary { margin-top: 8px; }
+.miku-answer { margin-top: 12px; }
+.miku-answer p + p { margin-top: 6px; }
+.miku-ask { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.miku-ask input { min-width: 0; margin: 0; }
+.miku-ask button { flex: 0 0 auto; }
+.miku-section { margin-top: 12px; }
+.knowledge { margin-top: 10px; }
+.knowledge ul { padding-left: 18px; line-height: 1.6; }
 
-/* tabs */
-.tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
-.tabs .tab { width: auto; margin: 0; padding: 0.45rem 1.1rem; background: #1e293b; font-weight: 400; font-size: 0.9rem; border-radius: 999px; }
-.tabs .tab:hover { background: #334155; }
-.tabs .tab-active { background: #e11d48; font-weight: 600; }
-
-/* charts, outlook, insights */
-.chart-box { width: 100%; margin: 0.5rem 0 0.75rem; }
-.outlook-headline { line-height: 1.5; margin: 0.25rem 0 0.5rem; }
-.insight-row { padding: 0.5rem 0; border-bottom: 1px solid #1e293b; }
-.insight-row:last-child { border-bottom: none; }
-.insight-row p { margin: 0.3rem 0 0; }
+@media (max-width: 560px) {
+  .miku-ask { align-items: stretch; }
+}
