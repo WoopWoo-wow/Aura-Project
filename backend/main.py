@@ -3,6 +3,9 @@ import io
 import logging
 import math
 import os
+import threading
+import time
+from collections import OrderedDict, deque
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -14,17 +17,20 @@ import jwt
 import pandas as pd
 import psycopg
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+from email_verify import make_code, send_code
 
 load_dotenv()
 DATABASE_URL = os.environ["DATABASE_URL"]
 JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_HOURS = 24
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 15 * 60
 
 app = FastAPI(title="AURA API")
 app.add_middleware(
@@ -44,6 +50,78 @@ def db():
 
 
 logger = logging.getLogger("aura")
+
+
+class FailedLoginLimiter:
+    """Limit failed login attempts by client IP, in this server process."""
+
+    def __init__(self, max_failures: int = LOGIN_MAX_FAILURES,
+                 window_seconds: int = LOGIN_WINDOW_SECONDS):
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self._failures: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def _active_failures(self, client_ip: str, now: float) -> deque:
+        attempts = self._failures.setdefault(client_ip, deque())
+        while attempts and now - attempts[0] >= self.window_seconds:
+            attempts.popleft()
+        if not attempts:
+            self._failures.pop(client_ip, None)
+            return deque()
+        return attempts
+
+    def check(self, client_ip: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            attempts = self._active_failures(client_ip, now)
+            if len(attempts) >= self.max_failures:
+                retry = max(1, math.ceil(self.window_seconds - (now - attempts[0])))
+                raise HTTPException(
+                    429,
+                    "Too many failed login attempts. Try again later.",
+                    headers={"Retry-After": str(retry)},
+                )
+
+    def record_failure(self, client_ip: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            attempts = self._active_failures(client_ip, now)
+            attempts.append(now)
+            self._failures[client_ip] = attempts
+
+    def clear(self, client_ip: str) -> None:
+        with self._lock:
+            self._failures.pop(client_ip, None)
+
+
+class CurrentWeatherCache:
+    """Bounded cache of the last real current temperature for each exact location."""
+
+    def __init__(self, max_entries: int = 128):
+        self.max_entries = max_entries
+        self._readings: OrderedDict[tuple[float, float], float] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, latitude: float, longitude: float) -> Optional[float]:
+        key = (latitude, longitude)
+        with self._lock:
+            temperature = self._readings.get(key)
+            if temperature is not None:
+                self._readings.move_to_end(key)
+            return temperature
+
+    def put(self, latitude: float, longitude: float, temperature: float) -> None:
+        key = (latitude, longitude)
+        with self._lock:
+            self._readings[key] = temperature
+            self._readings.move_to_end(key)
+            while len(self._readings) > self.max_entries:
+                self._readings.popitem(last=False)
+
+
+login_attempt_limiter = FailedLoginLimiter()
+current_weather_cache = CurrentWeatherCache()
 
 
 def server_error(e: Exception) -> HTTPException:
@@ -83,6 +161,7 @@ def get_current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> s
 
 class RegisterIn(BaseModel):
     username: str = Field(min_length=3, max_length=30)
+    email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=8, max_length=72)
     display_name: str = Field(min_length=1, max_length=40)
     target_sleep_hours: float = Field(default=8.0, ge=4, le=12)
@@ -97,39 +176,97 @@ class LoginIn(BaseModel):
 @app.post("/api/auth/register")
 def register(body: RegisterIn):
     username = body.username.strip().lower()
+    email = body.email.strip().lower()
     with db() as conn:
-        exists = conn.execute(
-            "select 1 from users where lower(username) = %s", (username,)
+        taken = conn.execute(
+            "select 1 from users where lower(username) = %s or lower(email) = %s",
+            (username, email),
         ).fetchone()
-        if exists:
-            raise HTTPException(409, "That username is already taken.")
+        if taken:
+            raise HTTPException(409, "That username or email is already taken.")
         user = conn.execute(
-            """insert into users (username, password_hash, display_name,
+            """insert into users (username, email, password_hash, display_name,
                                   target_sleep_hours, worst_habit)
-               values (%s, %s, %s, %s, %s)
+               values (%s, %s, %s, %s, %s, %s)
                returning user_id""",
-            (username, hash_password(body.password), body.display_name.strip(),
+            (username, email, hash_password(body.password), body.display_name.strip(),
              body.target_sleep_hours, body.worst_habit),
         ).fetchone()
+        code = make_code()
+        conn.execute(
+            """insert into email_codes (user_id, code_hash, expires_at)
+               values (%s, %s, now() + interval '10 minutes')""",
+            (user["user_id"], hash_password(code)),
+        )
         conn.commit()
-    user_id = str(user["user_id"])
-    return {"access_token": create_token(user_id), "token_type": "bearer"}
+    try:
+        send_code(email, code)
+    except Exception:
+        raise HTTPException(500, "Could not send the verification email.")
+    return {"status": "verify_email", "email": email}
 
+    
+class VerifyIn(BaseModel):
+    email: str = Field(max_length=120)
+    code: str = Field(min_length=6, max_length=6)
+
+
+@app.post("/api/auth/verify")
+def verify_email(body: VerifyIn):
+    email = body.email.strip().lower()
+    bad = HTTPException(400, "Invalid or expired code.")
+    with db() as conn:
+        user = conn.execute(
+            "select user_id from users where lower(email) = %s", (email,)
+        ).fetchone()
+        if not user:
+            raise bad
+        row = conn.execute(
+            """select code_id, code_hash, attempts from email_codes
+               where user_id = %s and used = false and expires_at > now()
+               order by created_at desc limit 1""",
+            (user["user_id"],),
+        ).fetchone()
+        if not row or row["attempts"] >= 5:
+            raise bad
+        if not verify_password(body.code, row["code_hash"]):
+            conn.execute(
+                "update email_codes set attempts = attempts + 1 where code_id = %s",
+                (row["code_id"],),
+            )
+            conn.commit()
+            raise bad
+        conn.execute("update email_codes set used = true where code_id = %s", (row["code_id"],))
+        conn.execute("update users set email_verified = true where user_id = %s", (user["user_id"],))
+        conn.commit()
+    return {"access_token": create_token(str(user["user_id"])), "token_type": "bearer"}
 
 @app.post("/api/auth/login")
-def login(body: LoginIn):
+def login(body: LoginIn, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    login_attempt_limiter.check(client_ip)
     username = body.username.strip().lower()
     with db() as conn:
         user = conn.execute(
-            "select user_id, password_hash from users where lower(username) = %s",
+                        "select user_id, password_hash, email, email_verified from users where lower(username) = %s",
             (username,),
         ).fetchone()
     # same message for wrong username or wrong password, so nobody can probe usernames
     if not user or not user["password_hash"] or not verify_password(
         body.password, user["password_hash"]
     ):
+        login_attempt_limiter.record_failure(client_ip)
         raise HTTPException(401, "Invalid username or password.")
+    login_attempt_limiter.clear(client_ip)
+    if user["email"] and not user["email_verified"]:
+        raise HTTPException(403, "Please verify your email first.")
     return {"access_token": create_token(str(user["user_id"])), "token_type": "bearer"}
+
+
+@app.get("/health", tags=["health"])
+def health():
+    """Liveness check; it intentionally does not expose database or secret status."""
+    return {"status": "ok"}
 
 
 @app.get("/api/me")
@@ -151,6 +288,13 @@ class SleepIn(BaseModel):
     hours_slept: float = Field(ge=0, le=24)
     caffeine_cups: int = Field(default=0, ge=0, le=20)
     log_date: Optional[date] = None
+
+    @field_validator("log_date")
+    @classmethod
+    def reject_future_log_date(cls, value):
+        if value is not None and value > date.today():
+            raise ValueError("log_date cannot be in the future")
+        return value
 
 
 class WeatherLocationIn(BaseModel):
@@ -182,10 +326,10 @@ def affection_tier(points: int) -> str:
 
 
 # =====================  WEATHER (Open-Meteo, opt-in user location)  =====================
-def get_weather_temp(latitude: Optional[float], longitude: Optional[float]):
-    """Return a live temperature when coordinates were provided, else a model-only fallback."""
+def get_weather_temp_with_status(latitude: Optional[float], longitude: Optional[float]):
+    """Return temperature, whether it is live, and whether a cached real reading was used."""
     if latitude is None or longitude is None:
-        return 30.0, False
+        return 30.0, False, False
     try:
         r = httpx.get(
             "https://api.open-meteo.com/v1/forecast",
@@ -196,12 +340,28 @@ def get_weather_temp(latitude: Optional[float], longitude: Optional[float]):
         temp = float(r.json()["current"]["temperature_2m"])
         if not math.isfinite(temp):
             raise ValueError("Open-Meteo returned a non-finite temperature.")
-        return temp, True
+        current_weather_cache.put(latitude, longitude, temp)
+        return temp, True, False
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
         logging.getLogger("aura.weather").warning(
             "Open-Meteo current weather unavailable (%s)", type(e).__name__
         )
-        return 30.0, False
+        cached = current_weather_cache.get(latitude, longitude)
+        return (cached if cached is not None else 30.0), False, cached is not None
+
+
+def get_weather_temp(latitude: Optional[float], longitude: Optional[float]):
+    """Compatibility wrapper used by the Miku API."""
+    temp, live, _ = get_weather_temp_with_status(latitude, longitude)
+    return temp, live
+
+
+def weather_result(temp: float, live: bool, cached: bool) -> dict:
+    return {
+        "temperature_c": temp if live or cached else None,
+        "weather_live": live,
+        "weather_cached": cached,
+    }
 
 
 # =====================  PROTECTED ENDPOINTS  =====================
@@ -313,7 +473,9 @@ def log_sleep(body: SleepIn, user_id: str = Depends(get_current_user)):
 @app.post("/api/predict")
 def predict(body: PredictIn, user_id: str = Depends(get_current_user)):
     try:
-        temp, weather_ok = get_weather_temp(body.latitude, body.longitude)
+        temp, weather_ok, weather_cached = get_weather_temp_with_status(
+            body.latitude, body.longitude
+        )
 
         # affection points decide how warm AURA sounds
         try:
@@ -343,8 +505,7 @@ def predict(body: PredictIn, user_id: str = Depends(get_current_user)):
             "risk_probabilities": {
                 RISK_LABELS[int(k)]: round(float(v), 2) for k, v in probs.items()
             },
-            "temperature_c": temp if weather_ok else None,
-            "weather_live": weather_ok,
+            **weather_result(temp, weather_ok, weather_cached),
             "affection_points": points,
             "affection_tier": tier,
             "aura_message": None,
@@ -417,7 +578,9 @@ def run_model(p: PredictIn, temp: float):
 def whatif(body: WhatIfIn, user_id: str = Depends(get_current_user)):
     """'What if I slept 2h more / drank 2 fewer coffees?' Re-runs the same model."""
     try:
-        temp, weather_ok = get_weather_temp(body.latitude, body.longitude)
+        temp, weather_ok, weather_cached = get_weather_temp_with_status(
+            body.latitude, body.longitude
+        )
         c = body.current
         changed = PredictIn(
             sleep_duration=clamp(c.sleep_duration + body.sleep_delta, 0, 24),
@@ -434,8 +597,7 @@ def whatif(body: WhatIfIn, user_id: str = Depends(get_current_user)):
             "before": {"risk_label": b, "risk_level": before_level, "risk_probabilities": before_probs},
             "after": {"risk_label": a, "risk_level": after_level, "risk_probabilities": after_probs},
             "changed_inputs": changed.model_dump(),
-            "temperature_c": temp if weather_ok else None,
-            "weather_live": weather_ok,
+            **weather_result(temp, weather_ok, weather_cached),
             "aura_message": None,
         }
     except Exception as e:
@@ -489,12 +651,21 @@ class CheckinIn(WeatherLocationIn):
     sleep_quality: int = Field(ge=1, le=10)
     log_date: Optional[date] = None
 
+    @field_validator("log_date")
+    @classmethod
+    def reject_future_log_date(cls, value):
+        if value is not None and value > date.today():
+            raise ValueError("log_date cannot be in the future")
+        return value
+
 
 @app.post("/api/checkin")
 def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
     """One call for the daily form: saves everything, runs the model, returns AURA's reaction."""
     try:
-        temp, weather_ok = get_weather_temp(body.latitude, body.longitude)
+        temp, weather_ok, weather_cached = get_weather_temp_with_status(
+            body.latitude, body.longitude
+        )
         p = PredictIn(
             sleep_duration=body.sleep_duration,
             study_hours=body.study_hours,
@@ -535,8 +706,7 @@ def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
             "risk_level": level,
             "risk_label": RISK_LABELS[level],
             "risk_probabilities": probs,
-            "temperature_c": temp if weather_ok else None,
-            "weather_live": weather_ok,
+            **weather_result(temp, weather_ok, weather_cached),
             "affection_points": points,
             "affection_tier": tier,
             "aura_message": None,
