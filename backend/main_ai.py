@@ -1,8 +1,8 @@
-"""Entry point that ADDS Miku to your existing API without editing main.py.
+"""Entry point that combines the existing API with Miku.
 
     uvicorn main_ai:app --reload
 
-It imports the app from main.py as it is, then:
+It imports the app from main.py, then:
   - plugs the /api/miku/* routes into it
   - limits CORS to your frontend address (main.py allows every website)
   - warns if JWT_SECRET is weak
@@ -10,7 +10,7 @@ All your old endpoints (/api/checkin, /api/predict, ...) keep working exactly th
 """
 import logging
 
-import main  # your untouched main.py
+import main
 from aura_ai import build_companion
 from aura_ai.api import build_router
 from aura_ai.config import AISettings

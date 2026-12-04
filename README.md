@@ -115,10 +115,11 @@ to the frontend's origin if it differs from the default local Vite addresses.
 
 ## API overview
 
-All endpoints require a valid login token except registration and login.
+All endpoints require a valid login token except registration, login, and the liveness check.
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /health` | Unauthenticated API liveness check |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
 | `GET /api/dashboard` | Today's status and recent check-ins |
@@ -140,6 +141,8 @@ All endpoints require a valid login token except registration and login.
 | `GET /api/miku/knowledge` | Read the model facts supplied to Miku |
 | `GET /api/miku/status` | Check AI, voice, and model status |
 
+Login is limited to 10 failed attempts per client IP in a 15-minute window. The limiter is
+in-memory and applies per backend process. Check-in endpoints reject future `log_date` values.
 AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
 (20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
 then requests Miku's reaction separately through `/api/miku/react`. Personal analysis uses
@@ -177,8 +180,10 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
   responses if sending that generated text to an external provider is not acceptable.
 - Browser location is opt-in for local weather and is not saved with account data. Geolocation
   requires permission and HTTPS in deployment.
-- Without a shared location or live Open-Meteo response, a neutral 30°C fallback is used only
-  inside the risk model and is not stored as an observation.
+- Without a shared location, a neutral 30°C fallback is used only inside the risk model and is
+  not stored as an observation. If a location's live current-weather request fails, its last
+  successful reading is reused for the model and marked non-live; it is not stored as a new
+  observation.
 - Miku's personalized responses use the configured provider (Gemini by default, or local
   Ollama); there is no scripted fallback. Gemini mode sends the user's history to Google.
 - If live weather is unavailable, the outlook uses assumed weather and reports that fact.

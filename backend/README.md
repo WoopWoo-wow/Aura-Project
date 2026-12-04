@@ -125,10 +125,11 @@ personalized text to it unless that data transfer is acceptable for your deploym
 
 ## API overview
 
-All endpoints require a valid login token except registration and login.
+All endpoints require a valid login token except registration, login, and the liveness check.
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /health` | Unauthenticated API liveness check |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
 | `GET /api/dashboard` | Today's status and recent check-ins |
@@ -150,6 +151,8 @@ All endpoints require a valid login token except registration and login.
 | `GET /api/miku/knowledge` | Read the model facts supplied to Miku |
 | `GET /api/miku/status` | Check AI, voice, and model status |
 
+Login is limited to 10 failed attempts per client IP in a 15-minute window. The limiter is
+in-memory and applies per backend process. Check-in endpoints reject future `log_date` values.
 AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
 (20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
 then requests Miku's configured-AI reaction separately through `/api/miku/react`. The database's
@@ -186,8 +189,10 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
 - Check-in data is self-reported, and weather/bedtime guidance uses simplified rules.
 - Browser location is opt-in per check-in and used only for that session's weather requests;
   precise coordinates are not stored. Geolocation requires permission and HTTPS in deployment.
-- If no location is shared, or Open-Meteo is unavailable, weather is marked unavailable and a
-  neutral 30°C value is used only inside the risk model; it is not saved as an observation.
+- If no location is shared, a neutral 30°C value is used only inside the risk model; it is not
+  saved as an observation. If a location's live current-weather request fails, its last
+  successful reading is reused for the model and marked non-live; it is not saved as a new
+  observation.
 - Miku uses the configured Gemini provider by default, or local Ollama when selected; there
   is no scripted response fallback.
 - If live weather is unavailable, the outlook reports that fact and labels model fallbacks clearly.

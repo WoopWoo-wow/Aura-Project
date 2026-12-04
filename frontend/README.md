@@ -104,10 +104,12 @@ for demonstration. They are synthetic, not real observations.
 
 ## API overview
 
-All endpoints except register and login need a login token (`Authorization: Bearer <token>`).
+All endpoints except register, login, and the liveness check need a login token
+(`Authorization: Bearer <token>`).
 
 | Endpoint | Purpose |
 |---|---|
+| GET /health | Unauthenticated API liveness check |
 | POST /api/auth/register, POST /api/auth/login | Create account, log in |
 | GET /api/me | Current user |
 | GET /api/dashboard | Today's state, mood, affection, last 7 days |
@@ -118,6 +120,9 @@ All endpoints except register and login need a login token (`Authorization: Bear
 | GET /api/insights | 3-day recap and personal pattern cards (unlock at 7 check-ins) |
 | GET /api/bedtime | Recommended bedtime from wake time, sleep debt and tonight's forecast |
 | POST /api/sleep | Older, smaller version of check-in |
+
+Login is limited to 10 failed attempts per client IP in a 15-minute window, per backend
+process. Check-in endpoints reject future `log_date` values.
 
 ## Machine learning
 
