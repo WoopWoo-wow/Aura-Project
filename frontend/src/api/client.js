@@ -56,6 +56,7 @@ export const api = {
   // accounts
   register: (body) => request('/api/auth/register', { method: 'POST', body, auth: false }),
   login: (body) => request('/api/auth/login', { method: 'POST', body, auth: false }),
+  verifyEmail: (body) => request('/api/auth/verify', { method: 'POST', body, auth: false }),
   me: () => request('/api/me'),
   // daily use
   dashboard: () => request('/api/dashboard'),

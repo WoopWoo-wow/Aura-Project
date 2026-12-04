@@ -42,12 +42,16 @@ export function AuthProvider({ children }) {
   }
 
   async function register(form) {
-    const data = await api.register(form)
+    return api.register(form)
+  }
+
+  async function verifyEmail(email, code) {
+    const data = await api.verifyEmail({ email, code })
     await finishLogin(data.access_token)
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+      <AuthContext.Provider value={{ user, loading, login, register, verifyEmail, logout }}>
       {children}
     </AuthContext.Provider>
   )

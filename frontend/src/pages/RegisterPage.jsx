@@ -4,10 +4,11 @@ import { useAuth } from '../context/AuthContext.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 
 export default function RegisterPage({ theme, onToggleTheme }) {
-  const { user, register } = useAuth()
+  const { user, register, verifyEmail } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({
     username: '',
+    email: '',
     password: '',
     display_name: '',
     target_sleep_hours: 8,
@@ -15,6 +16,8 @@ export default function RegisterPage({ theme, onToggleTheme }) {
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState('form')
+  const [code, setCode] = useState('')
 
   if (user) return <Navigate to="/" replace />
 
@@ -28,12 +31,55 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     setError('')
     try {
       await register({ ...form, target_sleep_hours: Number(form.target_sleep_hours) })
+      setStep('code')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleVerify(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await verifyEmail(form.email, code)
       navigate('/')
     } catch (err) {
       setError(err.message)
     } finally {
       setBusy(false)
     }
+  }
+
+  if (step === 'code') {
+    return (
+      <div className="auth-wrap">
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        <form className="card auth-card" onSubmit={handleVerify}>
+          <h1>Check your email</h1>
+          <p className="muted">
+            I sent a 6-digit code to {form.email}. It expires in 10 minutes.
+          </p>
+          <label>
+            Verification code
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              inputMode="numeric"
+              minLength={6}
+              maxLength={6}
+              required
+            />
+          </label>
+          {error && <p className="error">{error}</p>}
+          <button type="submit" disabled={busy}>
+            {busy ? 'Checking...' : 'Verify and continue'}
+          </button>
+        </form>
+      </div>
+    )
   }
 
   return (
@@ -59,6 +105,16 @@ export default function RegisterPage({ theme, onToggleTheme }) {
             onChange={(e) => update('username', e.target.value)}
             minLength={3}
             maxLength={30}
+            required
+          />
+        </label>
+        <label>
+          Email (we will send you a code)
+          <input
+            type="email"
+            value={form.email}
+            onChange={(e) => update('email', e.target.value)}
+            maxLength={120}
             required
           />
         </label>
