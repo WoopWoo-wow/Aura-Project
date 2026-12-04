@@ -1,4 +1,23 @@
-from main import num, compute_bedtime, get_weather_temp, HOT_NIGHT_C, HUMID_NIGHT_PCT
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+import main
+from main import (
+    CheckinIn,
+    FailedLoginLimiter,
+    SleepIn,
+    app,
+    compute_bedtime,
+    get_weather_temp,
+    get_weather_temp_with_status,
+    num,
+    weather_result,
+    HOT_NIGHT_C,
+    HUMID_NIGHT_PCT,
+)
 
 
 def test_num_rounds_to_one_decimal():
@@ -51,3 +70,106 @@ def test_weather_uses_the_supplied_coordinates(monkeypatch):
 
     monkeypatch.setattr(httpx, "get", fake_get)
     assert get_weather_temp(7.1, 125.6) == (27.5, True)
+
+
+def test_weather_uses_last_real_reading_when_request_fails(monkeypatch):
+    from main import httpx
+
+    class GoodResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"current": {"temperature_2m": 29.3}}
+
+    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: GoodResponse())
+    assert get_weather_temp(9.8, 126.1) == (29.3, True)
+
+    class BadResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {}
+
+    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: BadResponse())
+    assert get_weather_temp(9.8, 126.1) == (29.3, False)
+    assert get_weather_temp_with_status(9.8, 126.1) == (29.3, False, True)
+    assert weather_result(29.3, False, True) == {
+        "temperature_c": 29.3,
+        "weather_live": False,
+        "weather_cached": True,
+    }
+
+
+def test_weather_fallback_is_not_reported_as_a_real_reading():
+    assert weather_result(30.0, False, False) == {
+        "temperature_c": None,
+        "weather_live": False,
+        "weather_cached": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "model, values",
+    [
+        (SleepIn, {"hours_slept": 7}),
+        (CheckinIn, {
+            "sleep_duration": 7,
+            "study_hours": 4,
+            "screen_time": 5,
+            "caffeine_intake": 1,
+            "sleep_quality": 7,
+        }),
+    ],
+)
+def test_checkin_models_reject_future_log_dates(model, values):
+    with pytest.raises(ValidationError, match="log_date cannot be in the future"):
+        model(**values, log_date=date.today() + timedelta(days=1))
+
+
+def test_checkin_models_accept_today_and_past_log_dates():
+    for model, values in (
+        (SleepIn, {"hours_slept": 7}),
+        (CheckinIn, {
+            "sleep_duration": 7,
+            "study_hours": 4,
+            "screen_time": 5,
+            "caffeine_intake": 1,
+            "sleep_quality": 7,
+        }),
+    ):
+        model(**values, log_date=date.today())
+        model(**values, log_date=date.today() - timedelta(days=1))
+
+
+def test_health_endpoint_is_live():
+    response = TestClient(app).get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_login_rate_limit_blocks_after_failure_threshold(monkeypatch):
+    class EmptyResult:
+        def fetchone(self):
+            return None
+
+    class EmptyConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, *_):
+            return EmptyResult()
+
+    monkeypatch.setattr(main, "db", lambda: EmptyConnection())
+    monkeypatch.setattr(main, "login_attempt_limiter", FailedLoginLimiter(2, 60))
+    client = TestClient(app)
+    body = {"username": "missing-user", "password": "not-the-password"}
+
+    assert [client.post("/api/auth/login", json=body).status_code for _ in range(2)] == [401, 401]
+    limited = client.post("/api/auth/login", json=body)
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) > 0

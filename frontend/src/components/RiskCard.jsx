@@ -36,6 +36,8 @@ export default function RiskCard({ result }) {
       <p className="muted small">
         {result.weather_live
           ? `Local weather: ${result.temperature_c} C (live)`
+          : result.weather_cached
+            ? `Live weather unavailable; using the last real local reading: ${result.temperature_c} C (cached, not live).`
           : 'Local weather unavailable; a neutral model fallback was used and not saved.'}
       </p>
     </div>
