@@ -270,6 +270,16 @@ def test_harden_app_replaces_wildcard_cors():
     evil = c.get("/ping", headers={"Origin": "https://evil.example"})
     assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
     assert "access-control-allow-origin" not in evil.headers
+    patch = c.options(
+        "/me",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert patch.status_code == 200
+    assert "PATCH" in patch.headers.get("access-control-allow-methods", "")
 
 
 def test_weak_jwt_secret_is_flagged():

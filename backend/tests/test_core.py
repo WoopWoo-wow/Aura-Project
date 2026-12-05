@@ -173,3 +173,67 @@ def test_login_rate_limit_blocks_after_failure_threshold(monkeypatch):
     limited = client.post("/api/auth/login", json=body)
     assert limited.status_code == 429
     assert int(limited.headers["Retry-After"]) > 0
+
+
+def test_database_connections_have_a_bounded_timeout(monkeypatch):
+    kwargs = {}
+    monkeypatch.setattr(main.psycopg, "connect", lambda *args, **options: kwargs.update(options))
+
+    main.db()
+
+    assert 0 < kwargs["connect_timeout"] <= 15
+
+
+def test_login_reports_database_connection_failure(monkeypatch):
+    def unavailable_db():
+        raise main.psycopg.OperationalError("connection timed out")
+
+    monkeypatch.setattr(main, "db", unavailable_db)
+    monkeypatch.setattr(main, "login_attempt_limiter", FailedLoginLimiter())
+
+    response = TestClient(app).post(
+        "/api/auth/login",
+        json={"username": "demo1", "password": "not-used"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Login is temporarily unavailable because the database cannot be reached."
+    )
+
+
+def test_update_me_saves_sleep_settings(monkeypatch):
+    class Result:
+        def fetchone(self):
+            return {
+                "username": "student",
+                "display_name": "Student",
+                "target_sleep_hours": 7.5,
+                "worst_habit": "caffeine",
+                "affection_points": 0,
+                "current_mood_state": "neutral",
+            }
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params):
+            assert "update users" in query.lower()
+            assert params == (7.5, "caffeine", "user-1")
+            return Result()
+
+    monkeypatch.setattr(main, "db", lambda: Connection())
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+
+    response = TestClient(app).patch(
+        "/api/me",
+        json={"target_sleep_hours": 7.5, "worst_habit": "caffeine"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["target_sleep_hours"] == 7.5
+    assert response.json()["worst_habit"] == "caffeine"

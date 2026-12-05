@@ -37,6 +37,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 2. `db/02_auth.sql`
 3. `db/03_insights_columns.sql`
 4. `db/06_daily_checkin_affection.sql` (also apply to existing databases)
+5. `db/07_email_verification.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 

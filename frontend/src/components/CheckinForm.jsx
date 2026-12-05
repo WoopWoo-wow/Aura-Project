@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import CheckinPreferences from './CheckinPreferences.jsx'
 
 const FIELDS = [
   { name: 'sleep_duration', label: 'Sleep duration', unit: 'hrs', min: 0, max: 14, step: 0.5 },
@@ -8,10 +9,14 @@ const FIELDS = [
   { name: 'caffeine_intake', label: 'Caffeine (cups)', unit: 'cups', min: 0, max: 10, step: 1 },
 ]
 
-export default function CheckinForm({ onSubmit, busy }) {
+export default function CheckinForm({ onSubmit, busy, user }) {
   const [shareLocation, setShareLocation] = useState(false)
   const [locationNotice, setLocationNotice] = useState('')
   const [locating, setLocating] = useState(false)
+  const [settings, setSettings] = useState({
+    target_sleep_hours: Number(user.target_sleep_hours ?? 8),
+    worst_habit: user.worst_habit || 'all-nighters',
+  })
   const [values, setValues] = useState({
     sleep_duration: 6.5,
     sleep_quality: 6,
@@ -26,6 +31,10 @@ export default function CheckinForm({ onSubmit, busy }) {
     const data = {}
     for (const f of FIELDS) data[f.name] = Number(values[f.name])
     setLocationNotice('')
+    const preferences = {
+      ...settings,
+      target_sleep_hours: Number(settings.target_sleep_hours),
+    }
     if (shareLocation) {
       if (!navigator.geolocation) {
         setLocationNotice('Location is unavailable in this browser; this check-in will not include local weather.')
@@ -49,7 +58,7 @@ export default function CheckinForm({ onSubmit, busy }) {
         }
       }
     }
-    onSubmit(data)
+    onSubmit(data, preferences)
   }
 
   return (
@@ -60,7 +69,7 @@ export default function CheckinForm({ onSubmit, busy }) {
           type="checkbox"
           checked={shareLocation}
           onChange={(e) => setShareLocation(e.target.checked)}
-          disabled={busy}
+          disabled={busy || locating}
         />
         Share location for local weather (only for this session)
       </label>
@@ -78,11 +87,17 @@ export default function CheckinForm({ onSubmit, busy }) {
             step={f.step}
             value={values[f.name]}
             onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+            disabled={busy || locating}
           />
         </label>
       ))}
+      <CheckinPreferences
+        settings={settings}
+        onChange={(field, value) => setSettings((current) => ({ ...current, [field]: value }))}
+        disabled={busy || locating}
+      />
       <button type="submit" disabled={busy || locating}>
-        {locating ? 'Getting location...' : busy ? 'Analyzing...' : 'Analyze my day'}
+        {locating ? 'Getting location...' : busy ? 'Analyzing...' : 'Analyze'}
       </button>
     </form>
   )

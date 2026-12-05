@@ -58,6 +58,7 @@ export const api = {
   login: (body) => request('/api/auth/login', { method: 'POST', body, auth: false }),
   verifyEmail: (body) => request('/api/auth/verify', { method: 'POST', body, auth: false }),
   me: () => request('/api/me'),
+  updateSettings: (body) => request('/api/me', { method: 'PATCH', body }),
   // daily use
   dashboard: () => request('/api/dashboard'),
   checkin: (body) => request('/api/checkin', { method: 'POST', body }),

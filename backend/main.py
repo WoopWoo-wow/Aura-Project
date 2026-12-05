@@ -8,7 +8,7 @@ import time
 from collections import OrderedDict, deque
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import bcrypt
 import httpx
@@ -46,7 +46,7 @@ RISK_LABELS = {0: "Low", 1: "Moderate", 2: "High"}
 
 
 def db():
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
 
 
 logger = logging.getLogger("aura")
@@ -173,6 +173,11 @@ class LoginIn(BaseModel):
     password: str
 
 
+class UserSettingsIn(BaseModel):
+    target_sleep_hours: float = Field(ge=4, le=12)
+    worst_habit: Literal["all-nighters", "caffeine", "scrolling"]
+
+
 @app.post("/api/auth/register")
 def register(body: RegisterIn):
     username = body.username.strip().lower()
@@ -246,11 +251,17 @@ def login(body: LoginIn, request: Request):
     client_ip = request.client.host if request.client else "unknown"
     login_attempt_limiter.check(client_ip)
     username = body.username.strip().lower()
-    with db() as conn:
-        user = conn.execute(
-                        "select user_id, password_hash, email, email_verified from users where lower(username) = %s",
-            (username,),
-        ).fetchone()
+    try:
+        with db() as conn:
+            user = conn.execute(
+                "select user_id, password_hash, email, email_verified from users where lower(username) = %s",
+                (username,),
+            ).fetchone()
+    except psycopg.OperationalError as exc:
+        logger.exception("Database unavailable during login")
+        raise HTTPException(
+            503, "Login is temporarily unavailable because the database cannot be reached."
+        ) from exc
     # same message for wrong username or wrong password, so nobody can probe usernames
     if not user or not user["password_hash"] or not verify_password(
         body.password, user["password_hash"]
@@ -277,6 +288,22 @@ def me(user_id: str = Depends(get_current_user)):
                       affection_points, current_mood_state
                from users where user_id = %s""",
             (user_id,),
+        ).fetchone()
+    if not user:
+        raise HTTPException(404, "User not found.")
+    return user
+
+
+@app.patch("/api/me")
+def update_me(body: UserSettingsIn, user_id: str = Depends(get_current_user)):
+    with db() as conn:
+        user = conn.execute(
+            """update users
+               set target_sleep_hours = %s, worst_habit = %s
+               where user_id = %s
+               returning username, display_name, target_sleep_hours, worst_habit,
+                         affection_points, current_mood_state""",
+            (body.target_sleep_hours, body.worst_habit, user_id),
         ).fetchone()
     if not user:
         raise HTTPException(404, "User not found.")

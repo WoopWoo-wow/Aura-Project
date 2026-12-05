@@ -15,7 +15,7 @@ import WhatIfPanel from '../components/WhatIfPanel.jsx'
 import '../miku.css'
 
 const TABS = [
-  { id: 'today', label: 'Today' },
+  { id: 'main', label: 'Main' },
   { id: 'outlook', label: 'Outlook' },
   { id: 'insights', label: 'Insights' },
 ]
@@ -32,7 +32,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const [answer, setAnswer] = useState(null)
   const [asking, setAsking] = useState(false)
   const requestId = useRef(0) // ignore Miku replies that belong to an older check-in
-  const [tab, setTab] = useState('today')
+  const [tab, setTab] = useState('main')
   const [lastInputs, setLastInputs] = useState(null) // what the user entered last, for What-if
   const [weatherLocation, setWeatherLocation] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0) // bumps after each check-in so other tabs reload
@@ -61,11 +61,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     }
   }
 
-  async function handleCheckin(data) {
+  async function handleCheckin(data, preferences) {
     voice.unlock() // we are inside the click, so this lets Miku's voice play later
     setBusy(true)
     setError('')
     try {
+      await api.updateSettings(preferences)
       const res = await api.checkin(data) // saves to the database (triggers update mood and points)
       setResult(res)
       setDash(res.dashboard)
@@ -161,7 +162,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         ))}
       </nav>
 
-      {tab === 'today' && (
+      {tab === 'main' && (
         <div className="grid">
           <div>
             <AuraCard mood={dash?.current_mood_state} message={message} points={dash?.affection_points} />
@@ -176,7 +177,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             />
           </div>
           <div>
-            <CheckinForm onSubmit={handleCheckin} busy={busy} />
+            <CheckinForm onSubmit={handleCheckin} busy={busy} user={user} />
             <HistoryChart history={dash?.history} />
           </div>
         </div>

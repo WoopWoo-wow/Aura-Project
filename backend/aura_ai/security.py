@@ -26,7 +26,7 @@ def harden_app(app: FastAPI, allowed_origins: Iterable[str]) -> None:
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
     app.middleware_stack = None  # rebuild with the new rules
