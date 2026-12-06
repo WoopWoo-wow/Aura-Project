@@ -16,6 +16,12 @@
 .miku-section { margin-top: 12px; }
 .knowledge { margin-top: 10px; }
 .knowledge ul { padding-left: 18px; line-height: 1.6; }
+.checkin-preferences {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.checkin-preferences h4 { margin: 0 0 6px; font-size: 13px; }
 
 @media (max-width: 560px) {
   .miku-ask { align-items: stretch; }

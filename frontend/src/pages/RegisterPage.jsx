@@ -11,8 +11,6 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     email: '',
     password: '',
     display_name: '',
-    target_sleep_hours: 8,
-    worst_habit: 'all-nighters',
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,7 +28,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     setBusy(true)
     setError('')
     try {
-      await register({ ...form, target_sleep_hours: Number(form.target_sleep_hours) })
+      await register(form)
       setStep('code')
     } catch (err) {
       setError(err.message)
@@ -129,29 +127,9 @@ export default function RegisterPage({ theme, onToggleTheme }) {
             required
           />
         </label>
-        <label>
-          Daily sleep target: <strong>{Number(form.target_sleep_hours).toFixed(1)} hours</strong>
-          <input
-            type="range"
-            min="6"
-            max="10"
-            step="0.5"
-            value={form.target_sleep_hours}
-            onChange={(e) => update('target_sleep_hours', e.target.value)}
-          />
-        </label>
-        <label>
-          Your worst study habit
-          <select value={form.worst_habit} onChange={(e) => update('worst_habit', e.target.value)}>
-            <option value="all-nighters">Last-minute all-nighters</option>
-            <option value="caffeine">Replacing sleep with coffee</option>
-            <option value="scrolling">Scrolling in bed until 3 AM</option>
-          </select>
-        </label>
-
         {error && <p className="error">{error}</p>}
         <button type="submit" disabled={busy}>
-          {busy ? 'Creating...' : 'Start tracking'}
+          {busy ? 'Creating...' : 'Create Account'}
         </button>
         <p className="muted small">
           Already have an account? <Link to="/login">Log in</Link>
