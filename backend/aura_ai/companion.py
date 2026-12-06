@@ -115,11 +115,10 @@ class MikuCompanion:
         """Answer a question with the user's account history available as grounded context."""
         ctx = self.repository.get(user_id)
         reply = self.llm.personal(
-            self.persona.speech_system(ctx),
-            self.persona.question_prompt(question, ctx.history_summary()),
-            temperature=0.2,
+            self.persona.speech_system(ctx, conversational=True),
+            self.persona.question_prompt(question, None),
+            temperature=0.8,
             json_mode=True,
-            max_tokens=220,
         )
         thought, say = self.persona.parse_speech(reply.text)
         response = CompanionResponse({}, [], thought, say, {"speech": reply.provider}, reply.fallback_used)
@@ -142,7 +141,6 @@ class MikuCompanion:
         except VoiceError as e:
             logger.warning("voice failed: %s", e)
             response.providers["voice"] = "unavailable"
-            response.degraded = True
 
     # ---------------------------------------------------------------- info
     def knowledge(self) -> ModelKnowledge:

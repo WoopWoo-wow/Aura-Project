@@ -6,7 +6,7 @@ import os
 import threading
 import time
 from collections import OrderedDict, deque
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -176,6 +176,45 @@ class LoginIn(BaseModel):
 class UserSettingsIn(BaseModel):
     target_sleep_hours: float = Field(ge=4, le=12)
     worst_habit: Literal["all-nighters", "caffeine", "scrolling"]
+    daily_study_limit_hours: Optional[float] = Field(default=None, ge=0.5, le=24)
+    reminders_enabled: Optional[bool] = None
+    reminder_time: Optional[datetime_time] = None
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=8, max_length=72)
+    confirmation: Literal["DELETE"]
+
+
+class FocusSessionIn(BaseModel):
+    log_date: date
+    started_at: datetime
+    duration_seconds: int = Field(ge=60, le=14400)
+    label: str = Field(default="Focus session", min_length=1, max_length=80)
+
+    @field_validator("log_date")
+    @classmethod
+    def reject_future_focus_date(cls, value):
+        if value > date.today():
+            raise ValueError("log_date cannot be in the future")
+        return value
+
+    @field_validator("started_at")
+    @classmethod
+    def require_valid_start_time(cls, value):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("started_at must include a timezone")
+        if value > datetime.now(timezone.utc) + timedelta(minutes=1):
+            raise ValueError("started_at cannot be in the future")
+        return value
+
+    @field_validator("label")
+    @classmethod
+    def require_nonempty_label(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("label cannot be blank")
+        return value
 
 
 @app.post("/api/auth/register")
@@ -285,6 +324,7 @@ def me(user_id: str = Depends(get_current_user)):
     with db() as conn:
         user = conn.execute(
             """select username, display_name, target_sleep_hours, worst_habit,
+                      daily_study_limit_hours, reminders_enabled, reminder_time,
                       affection_points, current_mood_state
                from users where user_id = %s""",
             (user_id,),
@@ -299,15 +339,45 @@ def update_me(body: UserSettingsIn, user_id: str = Depends(get_current_user)):
     with db() as conn:
         user = conn.execute(
             """update users
-               set target_sleep_hours = %s, worst_habit = %s
+               set target_sleep_hours = %s, worst_habit = %s,
+                   daily_study_limit_hours = coalesce(%s, daily_study_limit_hours),
+                   reminders_enabled = coalesce(%s, reminders_enabled),
+                   reminder_time = coalesce(%s, reminder_time)
                where user_id = %s
                returning username, display_name, target_sleep_hours, worst_habit,
+                         daily_study_limit_hours, reminders_enabled, reminder_time,
                          affection_points, current_mood_state""",
-            (body.target_sleep_hours, body.worst_habit, user_id),
+            (body.target_sleep_hours, body.worst_habit, body.daily_study_limit_hours,
+             body.reminders_enabled, body.reminder_time, user_id),
         ).fetchone()
     if not user:
         raise HTTPException(404, "User not found.")
     return user
+
+
+@app.delete("/api/me")
+def delete_me(body: DeleteAccountIn, user_id: str = Depends(get_current_user)):
+    with db() as conn:
+        user = conn.execute(
+            "select password_hash from users where user_id = %s", (user_id,)
+        ).fetchone()
+        if not user:
+            raise HTTPException(404, "User not found.")
+        if not verify_password(body.password, user["password_hash"]):
+            raise HTTPException(400, "Password confirmation failed.")
+
+        warehouse = conn.execute(
+            "select to_regclass('public.fact_daily_checkin') is not null as present"
+        ).fetchone()
+        if warehouse and warehouse["present"]:
+            conn.execute(
+                """delete from fact_daily_checkin
+                   where sleep_id in (select sleep_id from sleep_logs where user_id = %s)""",
+                (user_id,),
+            )
+        conn.execute("delete from users where user_id = %s", (user_id,))
+        conn.commit()
+    return {"status": "deleted"}
 
 
 # =====================  REQUEST MODELS  =====================
@@ -454,6 +524,62 @@ def calendar(
     return {"year": year, "month": month, "days": days}
 
 
+def recompute_sleep_history(conn, user_id: str, from_date: date) -> None:
+    """Recalculate rolling debt after an edited or deleted check-in."""
+    rows = conn.execute(
+        """select sleep_id, hours_slept from sleep_logs
+           where user_id = %s and log_date >= %s order by log_date""",
+        (user_id, from_date),
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            "update sleep_logs set hours_slept = %s where sleep_id = %s",
+            (row["hours_slept"], row["sleep_id"]),
+        )
+    if not rows:
+        latest = conn.execute(
+            """select sleep_id, hours_slept from sleep_logs
+               where user_id = %s order by log_date desc limit 1""",
+            (user_id,),
+        ).fetchone()
+        if latest:
+            conn.execute(
+                "update sleep_logs set hours_slept = %s where sleep_id = %s",
+                (latest["hours_slept"], latest["sleep_id"]),
+            )
+        else:
+            conn.execute(
+                "update users set current_mood_state = 'neutral' where user_id = %s",
+                (user_id,),
+            )
+
+
+@app.delete("/api/checkin/{log_date}")
+def delete_checkin(log_date: date, user_id: str = Depends(get_current_user)):
+    if log_date > date.today():
+        raise HTTPException(422, "log_date cannot be in the future")
+    with db() as conn:
+        removed = conn.execute(
+            """delete from sleep_logs where user_id = %s and log_date = %s
+               returning hours_slept""",
+            (user_id, log_date),
+        ).fetchone()
+        if not removed:
+            raise HTTPException(404, "No check-in exists for that date.")
+        user = conn.execute(
+            "select target_sleep_hours from users where user_id = %s", (user_id,)
+        ).fetchone()
+        if user and float(removed["hours_slept"]) >= float(user["target_sleep_hours"]):
+            conn.execute(
+                """update users set affection_points = greatest(0, affection_points - 2)
+                   where user_id = %s""",
+                (user_id,),
+            )
+        recompute_sleep_history(conn, user_id, log_date)
+        conn.commit()
+    return {"status": "deleted", "log_date": log_date.isoformat(), "dashboard": build_dashboard(user_id)}
+
+
 @app.get("/api/history/export")
 def export_history(user_id: str = Depends(get_current_user)):
     """Download only the logged-in user's complete check-in history as CSV."""
@@ -478,6 +604,98 @@ def export_history(user_id: str = Depends(get_current_user)):
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="aura-checkins.csv"'},
     )
+
+
+@app.get("/api/history/trends")
+def history_trends(
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    user_id: str = Depends(get_current_user),
+):
+    if from_date > to_date:
+        raise HTTPException(422, "from_date must be on or before to_date")
+    if (to_date - from_date).days > 366 * 5:
+        raise HTTPException(422, "Date range cannot exceed five years")
+    with db() as conn:
+        rows = conn.execute(
+            """select log_date, hours_slept, sleep_quality, study_hours, screen_time,
+                      caffeine_cups, risk_level
+               from sleep_logs
+               where user_id = %s and log_date >= %s and log_date <= %s
+               order by log_date""",
+            (user_id, from_date, to_date),
+        ).fetchall()
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "days": [
+            {
+                "log_date": row["log_date"].isoformat(),
+                "hours_slept": float(row["hours_slept"]),
+                "sleep_quality": row["sleep_quality"],
+                "study_hours": float(row["study_hours"]) if row["study_hours"] is not None else None,
+                "screen_time": float(row["screen_time"]) if row["screen_time"] is not None else None,
+                "caffeine_cups": row["caffeine_cups"],
+                "risk_level": row["risk_level"],
+                "risk_label": RISK_LABELS.get(row["risk_level"]),
+            }
+            for row in rows
+        ],
+    }
+
+
+@app.get("/api/focus-sessions")
+def focus_sessions(
+    from_date: Optional[date] = Query(None),
+    to_date: Optional[date] = Query(None),
+    user_id: str = Depends(get_current_user),
+):
+    end = to_date or date.today()
+    start = from_date or end - timedelta(days=30)
+    if start > end:
+        raise HTTPException(422, "from_date must be on or before to_date")
+    with db() as conn:
+        rows = conn.execute(
+            """select session_id, log_date, started_at, duration_seconds, label
+               from focus_sessions
+               where user_id = %s and log_date >= %s and log_date <= %s
+               order by started_at desc limit 200""",
+            (user_id, start, end),
+        ).fetchall()
+    return {
+        "from_date": start.isoformat(),
+        "to_date": end.isoformat(),
+        "sessions": [
+            {
+                "session_id": str(row["session_id"]),
+                "log_date": row["log_date"].isoformat(),
+                "started_at": row["started_at"].isoformat(),
+                "duration_seconds": row["duration_seconds"],
+                "label": row["label"],
+            }
+            for row in rows
+        ],
+    }
+
+
+@app.post("/api/focus-sessions", status_code=201)
+def create_focus_session(body: FocusSessionIn, user_id: str = Depends(get_current_user)):
+    with db() as conn:
+        row = conn.execute(
+            """insert into focus_sessions
+                   (user_id, log_date, started_at, duration_seconds, label)
+               values (%s, %s, %s, %s, %s)
+               returning session_id, log_date, started_at, duration_seconds, label""",
+            (user_id, body.log_date, body.started_at, body.duration_seconds, body.label.strip()),
+        ).fetchone()
+        conn.commit()
+    return {
+        "session_id": str(row["session_id"]),
+        "log_date": row["log_date"].isoformat(),
+        "started_at": row["started_at"].isoformat(),
+        "duration_seconds": row["duration_seconds"],
+        "label": row["label"],
+    }
 
 
 @app.post("/api/sleep")
@@ -722,6 +940,7 @@ def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
                  body.sleep_quality, body.study_hours, body.screen_time,
                  temp if weather_ok else None, level),
             )
+            recompute_sleep_history(conn, user_id, d)
             conn.commit()
             u = conn.execute(
                 "select affection_points from users where user_id = %s", (user_id,)
@@ -738,6 +957,53 @@ def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
             "affection_tier": tier,
             "aura_message": None,
             **explain_risk(p, temp),
+            "dashboard": build_dashboard(user_id),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise server_error(e)
+
+
+@app.patch("/api/checkin/{log_date}")
+def edit_checkin(log_date: date, body: CheckinIn, user_id: str = Depends(get_current_user)):
+    if log_date > date.today():
+        raise HTTPException(422, "log_date cannot be in the future")
+    try:
+        p = PredictIn(
+            sleep_duration=body.sleep_duration,
+            study_hours=body.study_hours,
+            screen_time=body.screen_time,
+            caffeine_intake=body.caffeine_intake,
+            sleep_quality=body.sleep_quality,
+        )
+        with db() as conn:
+            existing = conn.execute(
+                """select temperature_c from sleep_logs
+                   where user_id = %s and log_date = %s""",
+                (user_id, log_date),
+            ).fetchone()
+            if not existing:
+                raise HTTPException(404, "No check-in exists for that date.")
+            # Preserve the original day's weather instead of replacing it with today's fallback.
+            temperature = float(existing["temperature_c"]) if existing["temperature_c"] is not None else 30.0
+            level, probabilities = run_model(p, temperature)
+            conn.execute(
+                """update sleep_logs
+                   set hours_slept = %s, caffeine_cups = %s, sleep_quality = %s,
+                       study_hours = %s, screen_time = %s, risk_level = %s
+                   where user_id = %s and log_date = %s""",
+                (body.sleep_duration, body.caffeine_intake, body.sleep_quality,
+                 body.study_hours, body.screen_time, level, user_id, log_date),
+            )
+            recompute_sleep_history(conn, user_id, log_date)
+            conn.commit()
+        return {
+            "status": "updated",
+            "log_date": log_date.isoformat(),
+            "risk_level": level,
+            "risk_label": RISK_LABELS[level],
+            "risk_probabilities": probabilities,
             "dashboard": build_dashboard(user_id),
         }
     except HTTPException:

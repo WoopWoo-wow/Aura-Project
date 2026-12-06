@@ -46,14 +46,31 @@ class HybridLLM:
             raise AllProvidersFailed(str(e)) from e
 
     def personal(self, system: str, prompt: str, **kw) -> LLMReply:
-        """Use only the configured provider for personalized user data; never fail over."""
-        provider = self.online if self.personal_provider == "gemini" else self.local
-        if provider is self.local and not getattr(provider, "is_local_endpoint", True):
-            raise AllProvidersFailed("personal analysis requires a loopback Ollama endpoint")
+        """Prefer the configured provider, with only a local fallback for Gemini mode."""
+        if self.personal_provider == "ollama":
+            return self.local_only(system, prompt, **kw)
+
+        if not getattr(self.local, "is_local_endpoint", True):
+            logger.warning("skipping non-loopback local fallback for personal analysis")
+            return self._personal_online(system, prompt, **kw)
+
         try:
-            return LLMReply(provider.generate(system, prompt, **kw), provider.name, False)
+            return LLMReply(self.online.generate(system, prompt, **kw), self.online.name, False)
         except LLMError as e:
-            logger.warning("selected personal provider %s failed: %s", provider.name, e)
+            logger.warning("selected personal provider %s failed: %s", self.online.name, e)
+            if not self.local.is_available():
+                raise AllProvidersFailed(str(e)) from e
+            try:
+                return LLMReply(self.local.generate(system, prompt, **kw), self.local.name, True)
+            except LLMError as local_error:
+                logger.warning("local fallback provider %s failed: %s", self.local.name, local_error)
+                raise AllProvidersFailed(f"{e}; {local_error}") from local_error
+
+    def _personal_online(self, system: str, prompt: str, **kw) -> LLMReply:
+        try:
+            return LLMReply(self.online.generate(system, prompt, **kw), self.online.name, False)
+        except LLMError as e:
+            logger.warning("selected personal provider %s failed: %s", self.online.name, e)
             raise AllProvidersFailed(str(e)) from e
 
     def status(self) -> dict:

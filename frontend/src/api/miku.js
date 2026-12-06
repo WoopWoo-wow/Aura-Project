@@ -22,7 +22,11 @@ async function call(path, { method = 'GET', body } = {}) {
   }
   if (!res.ok) {
     const msg = data && typeof data.detail === 'string' ? data.detail : 'Miku request failed (' + res.status + ')'
-    throw new Error(res.status === 404 ? 'Miku is not installed on this backend. Start it with: uvicorn main_ai:app' : msg)
+    const error = new Error(
+      res.status === 404 ? 'Miku is not installed on this backend. Start it with: uvicorn main_ai:app' : msg,
+    )
+    error.status = res.status
+    throw error
   }
   return data
 }

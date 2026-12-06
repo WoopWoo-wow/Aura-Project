@@ -1,11 +1,15 @@
 """Google Gemini provider for the explicitly selected online AI mode."""
 from __future__ import annotations
 
+import time
+
 import httpx
 
 from .base import LLMError, LLMProvider
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
+MAX_ATTEMPTS = 3
+RETRYABLE_STATUSES = {500, 502, 503, 504}
 
 
 class GeminiProvider(LLMProvider):
@@ -32,12 +36,30 @@ class GeminiProvider(LLMProvider):
             "generationConfig": config,
         }
         try:
-            r = self._post(self.model, body)
-            if r.status_code == 429:
-                raise LLMError("gemini: free-tier rate limit reached")
-            r.raise_for_status()
-            parts = r.json()["candidates"][0]["content"]["parts"]
-            text = "".join(p.get("text", "") for p in parts).strip()
+            for attempt in range(MAX_ATTEMPTS):
+                try:
+                    r = self._post(self.model, body)
+                except httpx.TransportError as e:
+                    if attempt == MAX_ATTEMPTS - 1:
+                        raise LLMError(f"gemini: {type(e).__name__}: {e}") from e
+                    time.sleep(0.5 * (2 ** attempt))
+                    continue
+
+                if r.status_code == 429:
+                    raise LLMError("gemini: free-tier rate limit reached")
+                if r.status_code in RETRYABLE_STATUSES:
+                    if attempt < MAX_ATTEMPTS - 1:
+                        time.sleep(0.5 * (2 ** attempt))
+                        continue
+                    raise LLMError(
+                        f"gemini: temporary server failure (HTTP {r.status_code}) "
+                        f"after {MAX_ATTEMPTS} attempts"
+                    )
+
+                r.raise_for_status()
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                text = "".join(p.get("text", "") for p in parts).strip()
+                break
         except LLMError:
             raise
         except Exception as e:

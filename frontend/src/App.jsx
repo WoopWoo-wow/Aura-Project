@@ -25,7 +25,7 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
+      <Route path="/login" element={<LoginPage theme={theme} onToggleTheme={toggleTheme} />} />
       <Route path="/register" element={<RegisterPage theme={theme} onToggleTheme={toggleTheme} />} />
       <Route
         path="/"

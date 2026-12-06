@@ -36,6 +36,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 3. `db/03_insights_columns.sql`
 4. `db/06_daily_checkin_affection.sql` (also apply to existing databases)
 5. `db/07_email_verification.sql` (also apply to existing databases)
+6. `db/08_productivity_features.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -123,10 +124,16 @@ All endpoints require a valid login token except registration, login, and the li
 | `GET /health` | Unauthenticated API liveness check |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
+| `PATCH /api/me` | Save study-goal and reminder preferences |
+| `DELETE /api/me` | Permanently delete the account after password and typed confirmation |
 | `GET /api/dashboard` | Today's status and recent check-ins |
 | `GET /api/calendar?year=2026&month=12` | This user's check-ins for a calendar month |
 | `GET /api/history/export` | Download this user's check-in history as CSV |
+| `GET /api/history/trends?from_date=2026-01-01&to_date=2026-01-31` | Read date-filtered personal trends |
+| `PATCH /api/checkin/{log_date}` | Edit an existing check-in without changing its saved weather |
+| `DELETE /api/checkin/{log_date}` | Delete one dated check-in |
 | `POST /api/checkin` | Save or update that date's check-in and return risk details |
+| `GET, POST /api/focus-sessions` | List or save completed focus sessions |
 | `POST /api/predict` | Estimate risk without saving a check-in |
 | `POST /api/whatif` | Estimate risk for changed inputs |
 | `GET /api/recovery` | Sleep recovery guidance |
@@ -177,6 +184,11 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
   establish real-world or clinical burnout accuracy.
 - Check-in data is self-reported, and weather/bedtime guidance uses simplified rules.
 - Each user has one saved check-in per date; saving the same date again updates that entry.
+- The History and Focus tabs provide calendar editing/export, date-filtered trends, and a
+  25/5-minute Pomodoro with a 15-minute long break every four completed focus sessions.
+- Daily study-goal reminders are browser/in-app notifications while the dashboard is open;
+  notifications also require browser permission. Account deletion requires the current
+  password and the exact confirmation text `DELETE`.
 - Fish Audio is an external text-to-speech service. Avoid enabling it for personalized
   responses if sending that generated text to an external provider is not acceptable.
 - Browser location is opt-in for local weather and is not saved with account data. Geolocation

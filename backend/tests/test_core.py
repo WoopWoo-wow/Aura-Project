@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +8,7 @@ import main
 from main import (
     CheckinIn,
     FailedLoginLimiter,
+    FocusSessionIn,
     SleepIn,
     app,
     compute_bedtime,
@@ -143,6 +144,39 @@ def test_checkin_models_accept_today_and_past_log_dates():
         model(**values, log_date=date.today() - timedelta(days=1))
 
 
+def test_focus_session_requires_a_timezone_and_accepts_a_valid_session():
+    with pytest.raises(ValidationError, match="started_at must include a timezone"):
+        FocusSessionIn(
+            log_date=date.today(),
+            started_at=datetime.now(),
+            duration_seconds=1500,
+        )
+
+    session = FocusSessionIn(
+        log_date=date.today(),
+        started_at=datetime.now(timezone.utc),
+        duration_seconds=1500,
+        label="  Study  ",
+    )
+    assert session.label == "Study"
+
+
+def test_focus_session_rejects_future_dates_and_blank_labels():
+    with pytest.raises(ValidationError, match="log_date cannot be in the future"):
+        FocusSessionIn(
+            log_date=date.today() + timedelta(days=1),
+            started_at=datetime.now(timezone.utc),
+            duration_seconds=1500,
+        )
+    with pytest.raises(ValidationError, match="label cannot be blank"):
+        FocusSessionIn(
+            log_date=date.today(),
+            started_at=datetime.now(timezone.utc),
+            duration_seconds=1500,
+            label="  ",
+        )
+
+
 def test_health_endpoint_is_live():
     response = TestClient(app).get("/health")
     assert response.status_code == 200
@@ -210,6 +244,9 @@ def test_update_me_saves_sleep_settings(monkeypatch):
                 "display_name": "Student",
                 "target_sleep_hours": 7.5,
                 "worst_habit": "caffeine",
+                "daily_study_limit_hours": 5.0,
+                "reminders_enabled": True,
+                "reminder_time": "21:30:00",
                 "affection_points": 0,
                 "current_mood_state": "neutral",
             }
@@ -223,7 +260,7 @@ def test_update_me_saves_sleep_settings(monkeypatch):
 
         def execute(self, query, params):
             assert "update users" in query.lower()
-            assert params == (7.5, "caffeine", "user-1")
+            assert params == (7.5, "caffeine", 5.0, True, datetime.strptime("21:30", "%H:%M").time(), "user-1")
             return Result()
 
     monkeypatch.setattr(main, "db", lambda: Connection())
@@ -231,9 +268,65 @@ def test_update_me_saves_sleep_settings(monkeypatch):
 
     response = TestClient(app).patch(
         "/api/me",
-        json={"target_sleep_hours": 7.5, "worst_habit": "caffeine"},
+        json={
+            "target_sleep_hours": 7.5,
+            "worst_habit": "caffeine",
+            "daily_study_limit_hours": 5.0,
+            "reminders_enabled": True,
+            "reminder_time": "21:30",
+        },
     )
 
     assert response.status_code == 200
     assert response.json()["target_sleep_hours"] == 7.5
     assert response.json()["worst_habit"] == "caffeine"
+    assert response.json()["daily_study_limit_hours"] == 5.0
+    assert response.json()["reminders_enabled"] is True
+
+
+def test_delete_me_removes_warehouse_facts_before_deleting_user(monkeypatch):
+    password_hash = main.hash_password("correct-password")
+
+    class Result:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __init__(self):
+            self.queries = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params=()):
+            self.queries.append(query.lower())
+            if "select password_hash" in query.lower():
+                return Result({"password_hash": password_hash})
+            if "to_regclass" in query.lower():
+                return Result({"present": True})
+            return Result(None)
+
+        def commit(self):
+            pass
+
+    connection = Connection()
+    monkeypatch.setattr(main, "db", lambda: connection)
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+
+    response = TestClient(app).request(
+        "DELETE",
+        "/api/me",
+        json={"password": "correct-password", "confirmation": "DELETE"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "deleted"}
+    fact_delete = next(i for i, query in enumerate(connection.queries) if "delete from fact_daily_checkin" in query)
+    user_delete = next(i for i, query in enumerate(connection.queries) if "delete from users" in query)
+    assert fact_delete < user_delete

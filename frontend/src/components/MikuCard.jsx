@@ -17,9 +17,13 @@ function Badge({ label, value }) {
 }
 
 // Miku's panel: thought bubble, recommendations, voice controls, ask box.
-export default function MikuCard({ state, answer, voice, onReplay, onAsk, asking }) {
+export default function MikuCard({ state, providerStatus, answer, voice, onReplay, onAsk, asking }) {
   const [question, setQuestion] = useState('')
   const data = state.data
+  const llm = providerStatus?.data?.llm
+  const providerName = llm?.personal_analysis_provider
+  const provider = providerName ? llm[providerName] : null
+  const displayProvider = providerName === 'gemini' ? 'Gemini' : providerName === 'ollama' ? 'Ollama' : providerName
 
   function submit(e) {
     e.preventDefault()
@@ -42,6 +46,25 @@ export default function MikuCard({ state, answer, voice, onReplay, onAsk, asking
       {state.status === 'idle' && <p className="muted small">Do a check-in and I will tell you what I think.</p>}
       {state.status === 'thinking' && <p className="muted small">Miku is thinking...</p>}
       {state.status === 'error' && <p className="error">{state.error}</p>}
+
+      {providerStatus?.error && <p className="error small">Could not check Miku's AI provider: {providerStatus.error}</p>}
+      {provider && (
+        <div className={provider.available ? 'miku-provider-status' : 'miku-provider-status unavailable'}>
+          <p className="small">
+            Miku's selected provider, {displayProvider}, is {provider.available ? 'reachable' : 'offline'}.
+          </p>
+          {provider.available && providerName === 'gemini' && (
+            <p className="small">This check does not verify Gemini generation quota.</p>
+          )}
+          {!provider.available && (
+            <p className="small">
+              {providerName === 'gemini'
+                ? 'Set GEMINI_API_KEY in backend/.env, or configure and start Ollama with MIKU_PROVIDER=ollama. Restart the backend after changing settings.'
+                : 'Start Ollama and pull the configured model, or configure Gemini with MIKU_PROVIDER=gemini and GEMINI_API_KEY. Restart the backend after changing settings.'}
+            </p>
+          )}
+        </div>
+      )}
 
       {data && (
         <>
