@@ -59,6 +59,8 @@ export const api = {
   verifyEmail: (body) => request('/api/auth/verify', { method: 'POST', body, auth: false }),
   me: () => request('/api/me'),
   updateSettings: (body) => request('/api/me', { method: 'PATCH', body }),
+  updateProfile: (body) => request('/api/me/profile', { method: 'PATCH', body }),
+  resetHistory: (body) => request('/api/history/reset', { method: 'POST', body }),
   deleteAccount: (body) => request('/api/me', { method: 'DELETE', body }),
   // daily use
   dashboard: () => request('/api/dashboard'),

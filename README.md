@@ -37,6 +37,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 4. `db/06_daily_checkin_affection.sql` (also apply to existing databases)
 5. `db/07_email_verification.sql` (also apply to existing databases)
 6. `db/08_productivity_features.sql` (also apply to existing databases)
+7. `db/09_profile_customization.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -125,6 +126,8 @@ All endpoints require a valid login token except registration, login, and the li
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
 | `PATCH /api/me` | Save study-goal and reminder preferences |
+| `PATCH /api/me/profile` | Save profile name, nickname, picture, and city/region |
+| `POST /api/history/reset` | Permanently clear personal check-in and focus history after password confirmation |
 | `DELETE /api/me` | Permanently delete the account after password and typed confirmation |
 | `GET /api/dashboard` | Today's status and recent check-ins |
 | `GET /api/calendar?year=2026&month=12` | This user's check-ins for a calendar month |
@@ -189,6 +192,10 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
 - Daily study-goal reminders are browser/in-app notifications while the dashboard is open;
   notifications also require browser permission. Account deletion requires the current
   password and the exact confirmation text `DELETE`.
+- Profile city/region is optional descriptive information, separate from the opt-in precise
+  location used for local weather. History reset removes check-ins, completed focus sessions,
+  and history-based dashboard totals after the current password and exact confirmation text
+  `RESET HISTORY`; profile and preferences remain.
 - Fish Audio is an external text-to-speech service. Avoid enabling it for personalized
   responses if sending that generated text to an external provider is not acceptable.
 - Browser location is opt-in for local weather and is not saved with account data. Geolocation

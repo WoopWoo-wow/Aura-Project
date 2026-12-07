@@ -39,6 +39,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 4. `db/06_daily_checkin_affection.sql` (also apply to existing databases)
 5. `db/07_email_verification.sql` (also apply to existing databases)
 6. `db/08_productivity_features.sql` (also apply to existing databases)
+7. `db/09_profile_customization.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -136,6 +137,8 @@ All endpoints require a valid login token except registration, login, and the li
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
 | `PATCH /api/me` | Save study-goal and reminder preferences |
+| `PATCH /api/me/profile` | Save profile name, nickname, picture, and city/region |
+| `POST /api/history/reset` | Permanently clear personal check-in and focus history after password confirmation |
 | `DELETE /api/me` | Permanently delete the account after password and typed confirmation |
 | `GET /api/dashboard` | Today's status and recent check-ins |
 | `GET /api/calendar?year=2026&month=12` | This user's check-ins for a calendar month |
@@ -172,9 +175,11 @@ exposes month retrieval, dated saves, history export, and bedtime guidance for t
 The dashboard's History and Focus tabs provide calendar editing/export, date-filtered trends,
 and a 25/5-minute Pomodoro with a 15-minute long break every four completed focus sessions.
 Study-goal reminders are browser/in-app notifications while the dashboard is open; browser
-notifications also require permission. Account deletion requires the current password and the
-exact confirmation text `DELETE`. Check-in edits and deletions recalculate later rolling sleep
-debt and mood values.
+notifications also require permission. History reset removes check-ins, completed focus sessions,
+and history-based dashboard totals after the current password and exact confirmation text
+`RESET HISTORY`; the profile and preferences remain. Account deletion requires the current
+password and the exact confirmation text `DELETE`. Check-in edits and deletions recalculate later
+rolling sleep debt and mood values.
 
 ## Demo account
 

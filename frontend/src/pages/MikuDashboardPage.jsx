@@ -86,7 +86,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       .dashboard()
       .then(setDash)
       .catch((err) => setError(err.message))
-  }, [])
+  }, [refreshKey])
 
   useEffect(() => {
     let active = true
@@ -171,6 +171,23 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     if (!updatedProfile.reminders_enabled) setReminderNotice('')
   }
 
+  async function saveProfile(profileChanges) {
+    const updatedProfile = await api.updateProfile(profileChanges)
+    setProfile(updatedProfile)
+    return updatedProfile
+  }
+
+  async function resetHistory(credentials) {
+    await api.resetHistory(credentials)
+    setResult(null)
+    setLastInputs(null)
+    setWeatherLocation(null)
+    setAnswer(null)
+    setMikuState({ status: 'idle', data: null, audio: null, error: '' })
+    setFocusVisited(false)
+    setRefreshKey((key) => key + 1)
+  }
+
   async function deleteAccount(credentials) {
     await api.deleteAccount(credentials)
     logout()
@@ -196,7 +213,10 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         <div className="topbar-right">
           <span className="user-greeting">
             <span className="status-dot" aria-hidden="true" />
-            Hey, {user.display_name || user.username}
+            {profile?.profile_picture && (
+              <img className="topbar-avatar" src={profile.profile_picture} alt="" />
+            )}
+            Hey, {profile?.nickname || profile?.display_name || user.username}
           </span>
           <button className="secondary" onClick={logout}>
             Log out
@@ -285,6 +305,8 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
           key={`${profile?.daily_study_limit_hours}-${profile?.reminders_enabled}-${profile?.reminder_time}`}
           user={profile || user}
           onSave={savePreferences}
+          onSaveProfile={saveProfile}
+          onResetHistory={resetHistory}
           onDelete={deleteAccount}
         />
       )}

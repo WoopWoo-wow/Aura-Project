@@ -1,3 +1,5 @@
+import base64
+import binascii
 import csv
 import io
 import logging
@@ -181,9 +183,55 @@ class UserSettingsIn(BaseModel):
     reminder_time: Optional[datetime_time] = None
 
 
+class ProfileUpdateIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=40)
+    nickname: Optional[str] = Field(default=None, max_length=30)
+    profile_picture: Optional[str] = Field(default=None, max_length=550_000)
+    location: Optional[str] = Field(default=None, max_length=80)
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_display_name(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Name cannot be blank.")
+        return value
+
+    @field_validator("nickname", "location")
+    @classmethod
+    def trim_optional_profile_text(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @field_validator("profile_picture")
+    @classmethod
+    def validate_profile_picture(cls, value):
+        if value is not None:
+            prefix, separator, encoded = value.partition(",")
+            if separator != "," or prefix not in (
+                "data:image/png;base64",
+                "data:image/jpeg;base64",
+                "data:image/webp;base64",
+            ):
+                raise ValueError("Profile picture must be a PNG, JPEG, or WebP image.")
+            try:
+                image = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise ValueError("Profile picture must contain valid image data.") from exc
+            if not image or len(image) > 400 * 1024:
+                raise ValueError("Profile pictures must be 400 KB or smaller.")
+        return value
+
+
 class DeleteAccountIn(BaseModel):
     password: str = Field(min_length=8, max_length=72)
     confirmation: Literal["DELETE"]
+
+
+class ResetHistoryIn(BaseModel):
+    password: str = Field(min_length=8, max_length=72)
+    confirmation: Literal["RESET HISTORY"]
 
 
 class FocusSessionIn(BaseModel):
@@ -325,7 +373,7 @@ def me(user_id: str = Depends(get_current_user)):
         user = conn.execute(
             """select username, display_name, target_sleep_hours, worst_habit,
                       daily_study_limit_hours, reminders_enabled, reminder_time,
-                      affection_points, current_mood_state
+                      affection_points, current_mood_state, nickname, profile_picture, location
                from users where user_id = %s""",
             (user_id,),
         ).fetchone()
@@ -346,13 +394,61 @@ def update_me(body: UserSettingsIn, user_id: str = Depends(get_current_user)):
                where user_id = %s
                returning username, display_name, target_sleep_hours, worst_habit,
                          daily_study_limit_hours, reminders_enabled, reminder_time,
-                         affection_points, current_mood_state""",
+                         affection_points, current_mood_state, nickname, profile_picture, location""",
             (body.target_sleep_hours, body.worst_habit, body.daily_study_limit_hours,
              body.reminders_enabled, body.reminder_time, user_id),
         ).fetchone()
     if not user:
         raise HTTPException(404, "User not found.")
     return user
+
+
+@app.patch("/api/me/profile")
+def update_profile(body: ProfileUpdateIn, user_id: str = Depends(get_current_user)):
+    with db() as conn:
+        user = conn.execute(
+            """update users
+               set display_name = %s, nickname = %s, profile_picture = %s, location = %s
+               where user_id = %s
+               returning username, display_name, nickname, profile_picture, location,
+                         target_sleep_hours, worst_habit, daily_study_limit_hours,
+                         reminders_enabled, reminder_time, affection_points, current_mood_state""",
+            (body.display_name, body.nickname, body.profile_picture, body.location, user_id),
+        ).fetchone()
+    if not user:
+        raise HTTPException(404, "User not found.")
+    return user
+
+
+@app.post("/api/history/reset")
+def reset_history(body: ResetHistoryIn, user_id: str = Depends(get_current_user)):
+    with db() as conn:
+        user = conn.execute(
+            "select password_hash from users where user_id = %s", (user_id,)
+        ).fetchone()
+        if not user:
+            raise HTTPException(404, "User not found.")
+        if not verify_password(body.password, user["password_hash"]):
+            raise HTTPException(400, "Password confirmation failed.")
+
+        warehouse = conn.execute(
+            "select to_regclass('public.fact_daily_checkin') is not null as present"
+        ).fetchone()
+        if warehouse and warehouse["present"]:
+            conn.execute(
+                """delete from fact_daily_checkin
+                   where sleep_id in (select sleep_id from sleep_logs where user_id = %s)""",
+                (user_id,),
+            )
+        conn.execute("delete from sleep_logs where user_id = %s", (user_id,))
+        conn.execute("delete from focus_sessions where user_id = %s", (user_id,))
+        conn.execute(
+            """update users set affection_points = 0, current_mood_state = 'neutral'
+               where user_id = %s""",
+            (user_id,),
+        )
+        conn.commit()
+    return {"status": "reset"}
 
 
 @app.delete("/api/me")

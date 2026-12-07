@@ -30,6 +30,23 @@ def test_num_keeps_none():
     assert num(None) is None
 
 
+def test_profile_update_trims_optional_text_and_rejects_non_raster_images():
+    profile = main.ProfileUpdateIn(
+        display_name="  Alex  ",
+        nickname="  Lex  ",
+        location="  Cebu City ",
+        profile_picture="data:image/png;base64,YXZhdGFy",
+    )
+    assert profile.display_name == "Alex"
+    assert profile.nickname == "Lex"
+    assert profile.location == "Cebu City"
+
+    with pytest.raises(ValidationError):
+        main.ProfileUpdateIn(display_name="Alex", profile_picture="data:image/svg+xml;base64,PHN2Zz4=")
+    with pytest.raises(ValidationError):
+        main.ProfileUpdateIn(display_name="Alex", profile_picture="data:image/png;base64,not-base64")
+
+
 def test_bedtime_no_debt_no_heat():
     r = compute_bedtime("07:00", 8.0, 0, None, None)
     assert r["bedtime"] == "23:00"
@@ -330,3 +347,94 @@ def test_delete_me_removes_warehouse_facts_before_deleting_user(monkeypatch):
     fact_delete = next(i for i, query in enumerate(connection.queries) if "delete from fact_daily_checkin" in query)
     user_delete = next(i for i, query in enumerate(connection.queries) if "delete from users" in query)
     assert fact_delete < user_delete
+
+
+def test_profile_update_saves_fields_for_authenticated_user(monkeypatch):
+    profile = {
+        "username": "student",
+        "display_name": "Alex",
+        "nickname": "Lex",
+        "profile_picture": None,
+        "location": "Cebu City",
+    }
+
+    class Result:
+        def fetchone(self):
+            return profile
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params):
+            assert "set display_name = %s, nickname = %s" in query
+            assert params == ("Alex", "Lex", None, "Cebu City", "user-1")
+            return Result()
+
+    monkeypatch.setattr(main, "db", lambda: Connection())
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+    response = TestClient(app).patch(
+        "/api/me/profile",
+        json={
+            "display_name": "Alex",
+            "nickname": "Lex",
+            "profile_picture": None,
+            "location": "Cebu City",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["nickname"] == "Lex"
+
+
+def test_history_reset_removes_user_history_and_resets_dashboard_totals(monkeypatch):
+    password_hash = main.hash_password("correct-password")
+
+    class Result:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __init__(self):
+            self.queries = []
+            self.committed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params=()):
+            query = query.lower()
+            self.queries.append(query)
+            if "select password_hash" in query:
+                return Result({"password_hash": password_hash})
+            if "to_regclass" in query:
+                return Result({"present": True})
+            return Result(None)
+
+        def commit(self):
+            self.committed = True
+
+    connection = Connection()
+    monkeypatch.setattr(main, "db", lambda: connection)
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+    response = TestClient(app).post(
+        "/api/history/reset",
+        json={"password": "correct-password", "confirmation": "RESET HISTORY"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "reset"}
+    assert any("delete from fact_daily_checkin" in query for query in connection.queries)
+    assert any("delete from sleep_logs" in query for query in connection.queries)
+    assert any("delete from focus_sessions" in query for query in connection.queries)
+    assert any("set affection_points = 0, current_mood_state = 'neutral'" in query for query in connection.queries)
+    assert connection.committed
