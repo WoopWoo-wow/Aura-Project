@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client.js'
 import { miku } from '../api/miku.js'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -6,10 +6,13 @@ import { useMikuVoice } from '../hooks/useMikuVoice.js'
 import AuraCard from '../components/AuraCard.jsx'
 import CheckinForm from '../components/CheckinForm.jsx'
 import HistoryChart from '../components/HistoryChart.jsx'
+import HistoryPanel from '../components/HistoryPanel.jsx'
+import FocusPanel from '../components/FocusPanel.jsx'
 import InsightsPanel from '../components/InsightsPanel.jsx'
 import MikuCard from '../components/MikuCard.jsx'
 import OutlookCard from '../components/OutlookCard.jsx'
 import RiskCard from '../components/RiskCard.jsx'
+import SettingsPanel from '../components/SettingsPanel.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import WhatIfPanel from '../components/WhatIfPanel.jsx'
 import '../miku.css'
@@ -18,30 +21,82 @@ const TABS = [
   { id: 'main', label: 'Main' },
   { id: 'outlook', label: 'Outlook' },
   { id: 'insights', label: 'Insights' },
+  { id: 'history', label: 'History' },
+  { id: 'focus', label: 'Focus' },
+  { id: 'settings', label: 'Settings' },
 ]
 
 // Same as DashboardPage, plus Miku. The old page is untouched; App.jsx decides which one is used.
 export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const { user, logout } = useAuth()
+  const [profile, setProfile] = useState(user)
   const voice = useMikuVoice()
   const [dash, setDash] = useState(null)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [mikuState, setMikuState] = useState({ status: 'idle', data: null, audio: null, error: '' })
+  const [providerStatus, setProviderStatus] = useState(null)
   const [answer, setAnswer] = useState(null)
   const [asking, setAsking] = useState(false)
   const requestId = useRef(0) // ignore Miku replies that belong to an older check-in
   const [tab, setTab] = useState('main')
+  const [focusVisited, setFocusVisited] = useState(false)
   const [lastInputs, setLastInputs] = useState(null) // what the user entered last, for What-if
   const [weatherLocation, setWeatherLocation] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0) // bumps after each check-in so other tabs reload
+  const [reminderNotice, setReminderNotice] = useState('')
+
+  useEffect(() => {
+    if (!profile?.reminders_enabled || !profile.reminder_time) return undefined
+
+    function checkReminder() {
+      const now = new Date()
+      const scheduledTime = profile.reminder_time.slice(0, 5)
+      const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      if (currentTime !== scheduledTime) return
+
+      const key = `aura-reminder-${user.username}-${now.toLocaleDateString()}`
+      if (localStorage.getItem(key)) return
+      localStorage.setItem(key, 'sent')
+      setReminderNotice(`AURA reminder: check in on your ${profile.daily_study_limit_hours}-hour study goal and make time to rest.`)
+      if ('Notification' in window && window.Notification.permission === 'granted') {
+        new window.Notification('AURA reminder', {
+          body: `Check in on your ${profile.daily_study_limit_hours}-hour study goal and make time to rest.`,
+        })
+      }
+    }
+
+    const timer = window.setInterval(checkReminder, 15000)
+    checkReminder()
+    return () => window.clearInterval(timer)
+  }, [profile, user.username])
+
+  const refreshProviderStatus = useCallback(async () => {
+    try {
+      const status = await miku.status()
+      setProviderStatus({ data: status, error: '' })
+    } catch (err) {
+      setProviderStatus({ data: null, error: err.message })
+    }
+  }, [])
 
   useEffect(() => {
     api
       .dashboard()
       .then(setDash)
       .catch((err) => setError(err.message))
+  }, [refreshKey])
+
+  useEffect(() => {
+    let active = true
+    miku
+      .status()
+      .then((status) => active && setProviderStatus({ data: status, error: '' }))
+      .catch((err) => active && setProviderStatus({ data: null, error: err.message }))
+    return () => {
+      active = false
+    }
   }, [])
 
   async function runMiku(data) {
@@ -56,6 +111,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       if (audio && voice.enabled) voice.play(audio.b64, audio.mime)
     } catch (err) {
       if (id !== requestId.current) return
+      if (err.status === 503) await refreshProviderStatus()
       // Miku failing must never break the normal dashboard
       setMikuState({ status: 'error', data: null, audio: null, error: err.message })
     }
@@ -66,7 +122,8 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     setBusy(true)
     setError('')
     try {
-      await api.updateSettings(preferences)
+      const updatedProfile = await api.updateSettings(preferences)
+      setProfile(updatedProfile)
       const res = await api.checkin(data) // saves to the database (triggers update mood and points)
       setResult(res)
       setDash(res.dashboard)
@@ -97,10 +154,43 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         voice.play(audio.b64, audio.mime)
       }
     } catch (err) {
+      if (err.status === 503) await refreshProviderStatus()
       setAnswer({ question, say: err.message })
     } finally {
       setAsking(false)
     }
+  }
+
+  async function savePreferences(preferences) {
+    const updatedProfile = await api.updateSettings({
+      target_sleep_hours: Number(profile.target_sleep_hours),
+      worst_habit: profile.worst_habit,
+      ...preferences,
+    })
+    setProfile(updatedProfile)
+    if (!updatedProfile.reminders_enabled) setReminderNotice('')
+  }
+
+  async function saveProfile(profileChanges) {
+    const updatedProfile = await api.updateProfile(profileChanges)
+    setProfile(updatedProfile)
+    return updatedProfile
+  }
+
+  async function resetHistory(credentials) {
+    await api.resetHistory(credentials)
+    setResult(null)
+    setLastInputs(null)
+    setWeatherLocation(null)
+    setAnswer(null)
+    setMikuState({ status: 'idle', data: null, audio: null, error: '' })
+    setFocusVisited(false)
+    setRefreshKey((key) => key + 1)
+  }
+
+  async function deleteAccount(credentials) {
+    await api.deleteAccount(credentials)
+    logout()
   }
 
   function replay() {
@@ -123,7 +213,10 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         <div className="topbar-right">
           <span className="user-greeting">
             <span className="status-dot" aria-hidden="true" />
-            Hey, {user.display_name || user.username}
+            {profile?.profile_picture && (
+              <img className="topbar-avatar" src={profile.profile_picture} alt="" />
+            )}
+            Hey, {profile?.nickname || profile?.display_name || user.username}
           </span>
           <button className="secondary" onClick={logout}>
             Log out
@@ -133,6 +226,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       </header>
 
       {error && <p className="error">{error}</p>}
+      {reminderNotice && (
+        <div className="reminder-notice row-between" role="status">
+          <span>{reminderNotice}</span>
+          <button type="button" className="secondary" onClick={() => setReminderNotice('')}>Dismiss</button>
+        </div>
+      )}
 
       <section className="page-intro">
         <div>
@@ -155,7 +254,10 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             type="button"
             className={'tab' + (tab === t.id ? ' tab-active' : '')}
             aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setTab(t.id)
+              if (t.id === 'focus') setFocusVisited(true)
+            }}
           >
             {t.label}
           </button>
@@ -169,6 +271,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             <RiskCard result={result} />
             <MikuCard
               state={mikuState}
+              providerStatus={providerStatus}
               answer={answer}
               voice={voice}
               onReplay={replay}
@@ -177,7 +280,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             />
           </div>
           <div>
-            <CheckinForm onSubmit={handleCheckin} busy={busy} user={user} />
+            <CheckinForm onSubmit={handleCheckin} busy={busy} user={profile || user} />
             <HistoryChart history={dash?.history} />
           </div>
         </div>
@@ -191,6 +294,22 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       )}
 
       {tab === 'insights' && <InsightsPanel refreshKey={refreshKey} />}
+      {tab === 'history' && <HistoryPanel refreshKey={refreshKey} />}
+      {focusVisited && (
+        <div hidden={tab !== 'focus'}>
+          <FocusPanel userKey={user.username} />
+        </div>
+      )}
+      {tab === 'settings' && (
+        <SettingsPanel
+          key={`${profile?.daily_study_limit_hours}-${profile?.reminders_enabled}-${profile?.reminder_time}`}
+          user={profile || user}
+          onSave={savePreferences}
+          onSaveProfile={saveProfile}
+          onResetHistory={resetHistory}
+          onDelete={deleteAccount}
+        />
+      )}
     </div>
   )
 }

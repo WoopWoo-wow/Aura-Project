@@ -59,11 +59,25 @@ export const api = {
   verifyEmail: (body) => request('/api/auth/verify', { method: 'POST', body, auth: false }),
   me: () => request('/api/me'),
   updateSettings: (body) => request('/api/me', { method: 'PATCH', body }),
+  updateProfile: (body) => request('/api/me/profile', { method: 'PATCH', body }),
+  resetHistory: (body) => request('/api/history/reset', { method: 'POST', body }),
+  deleteAccount: (body) => request('/api/me', { method: 'DELETE', body }),
   // daily use
   dashboard: () => request('/api/dashboard'),
   checkin: (body) => request('/api/checkin', { method: 'POST', body }),
+  editCheckin: (logDate, body) => request(`/api/checkin/${logDate}`, { method: 'PATCH', body }),
+  deleteCheckin: (logDate) => request(`/api/checkin/${logDate}`, { method: 'DELETE' }),
   calendar: (year, month) => request(`/api/calendar?year=${year}&month=${month}`),
   exportHistory: () => request('/api/history/export', { responseType: 'blob' }),
+  historyTrends: (fromDate, toDate) => {
+    const query = new URLSearchParams({ from_date: fromDate, to_date: toDate })
+    return request(`/api/history/trends?${query}`)
+  },
+  focusSessions: (fromDate, toDate) => {
+    const query = new URLSearchParams({ ...(fromDate && { from_date: fromDate }), ...(toDate && { to_date: toDate }) })
+    return request(`/api/focus-sessions${query.size ? `?${query}` : ''}`)
+  },
+  createFocusSession: (body) => request('/api/focus-sessions', { method: 'POST', body }),
   bedtime: (wakeTime = '07:00', location) => {
     const query = new URLSearchParams({ wake_time: wakeTime, ...(location || {}) })
     return request(`/api/bedtime?${query}`)

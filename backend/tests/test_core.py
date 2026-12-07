@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +8,7 @@ import main
 from main import (
     CheckinIn,
     FailedLoginLimiter,
+    FocusSessionIn,
     SleepIn,
     app,
     compute_bedtime,
@@ -27,6 +28,23 @@ def test_num_rounds_to_one_decimal():
 
 def test_num_keeps_none():
     assert num(None) is None
+
+
+def test_profile_update_trims_optional_text_and_rejects_non_raster_images():
+    profile = main.ProfileUpdateIn(
+        display_name="  Alex  ",
+        nickname="  Lex  ",
+        location="  Cebu City ",
+        profile_picture="data:image/png;base64,YXZhdGFy",
+    )
+    assert profile.display_name == "Alex"
+    assert profile.nickname == "Lex"
+    assert profile.location == "Cebu City"
+
+    with pytest.raises(ValidationError):
+        main.ProfileUpdateIn(display_name="Alex", profile_picture="data:image/svg+xml;base64,PHN2Zz4=")
+    with pytest.raises(ValidationError):
+        main.ProfileUpdateIn(display_name="Alex", profile_picture="data:image/png;base64,not-base64")
 
 
 def test_bedtime_no_debt_no_heat():
@@ -143,6 +161,39 @@ def test_checkin_models_accept_today_and_past_log_dates():
         model(**values, log_date=date.today() - timedelta(days=1))
 
 
+def test_focus_session_requires_a_timezone_and_accepts_a_valid_session():
+    with pytest.raises(ValidationError, match="started_at must include a timezone"):
+        FocusSessionIn(
+            log_date=date.today(),
+            started_at=datetime.now(),
+            duration_seconds=1500,
+        )
+
+    session = FocusSessionIn(
+        log_date=date.today(),
+        started_at=datetime.now(timezone.utc),
+        duration_seconds=1500,
+        label="  Study  ",
+    )
+    assert session.label == "Study"
+
+
+def test_focus_session_rejects_future_dates_and_blank_labels():
+    with pytest.raises(ValidationError, match="log_date cannot be in the future"):
+        FocusSessionIn(
+            log_date=date.today() + timedelta(days=1),
+            started_at=datetime.now(timezone.utc),
+            duration_seconds=1500,
+        )
+    with pytest.raises(ValidationError, match="label cannot be blank"):
+        FocusSessionIn(
+            log_date=date.today(),
+            started_at=datetime.now(timezone.utc),
+            duration_seconds=1500,
+            label="  ",
+        )
+
+
 def test_health_endpoint_is_live():
     response = TestClient(app).get("/health")
     assert response.status_code == 200
@@ -210,6 +261,9 @@ def test_update_me_saves_sleep_settings(monkeypatch):
                 "display_name": "Student",
                 "target_sleep_hours": 7.5,
                 "worst_habit": "caffeine",
+                "daily_study_limit_hours": 5.0,
+                "reminders_enabled": True,
+                "reminder_time": "21:30:00",
                 "affection_points": 0,
                 "current_mood_state": "neutral",
             }
@@ -223,7 +277,7 @@ def test_update_me_saves_sleep_settings(monkeypatch):
 
         def execute(self, query, params):
             assert "update users" in query.lower()
-            assert params == (7.5, "caffeine", "user-1")
+            assert params == (7.5, "caffeine", 5.0, True, datetime.strptime("21:30", "%H:%M").time(), "user-1")
             return Result()
 
     monkeypatch.setattr(main, "db", lambda: Connection())
@@ -231,9 +285,156 @@ def test_update_me_saves_sleep_settings(monkeypatch):
 
     response = TestClient(app).patch(
         "/api/me",
-        json={"target_sleep_hours": 7.5, "worst_habit": "caffeine"},
+        json={
+            "target_sleep_hours": 7.5,
+            "worst_habit": "caffeine",
+            "daily_study_limit_hours": 5.0,
+            "reminders_enabled": True,
+            "reminder_time": "21:30",
+        },
     )
 
     assert response.status_code == 200
     assert response.json()["target_sleep_hours"] == 7.5
     assert response.json()["worst_habit"] == "caffeine"
+    assert response.json()["daily_study_limit_hours"] == 5.0
+    assert response.json()["reminders_enabled"] is True
+
+
+def test_delete_me_removes_warehouse_facts_before_deleting_user(monkeypatch):
+    password_hash = main.hash_password("correct-password")
+
+    class Result:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __init__(self):
+            self.queries = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params=()):
+            self.queries.append(query.lower())
+            if "select password_hash" in query.lower():
+                return Result({"password_hash": password_hash})
+            if "to_regclass" in query.lower():
+                return Result({"present": True})
+            return Result(None)
+
+        def commit(self):
+            pass
+
+    connection = Connection()
+    monkeypatch.setattr(main, "db", lambda: connection)
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+
+    response = TestClient(app).request(
+        "DELETE",
+        "/api/me",
+        json={"password": "correct-password", "confirmation": "DELETE"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "deleted"}
+    fact_delete = next(i for i, query in enumerate(connection.queries) if "delete from fact_daily_checkin" in query)
+    user_delete = next(i for i, query in enumerate(connection.queries) if "delete from users" in query)
+    assert fact_delete < user_delete
+
+
+def test_profile_update_saves_fields_for_authenticated_user(monkeypatch):
+    profile = {
+        "username": "student",
+        "display_name": "Alex",
+        "nickname": "Lex",
+        "profile_picture": None,
+        "location": "Cebu City",
+    }
+
+    class Result:
+        def fetchone(self):
+            return profile
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params):
+            assert "set display_name = %s, nickname = %s" in query
+            assert params == ("Alex", "Lex", None, "Cebu City", "user-1")
+            return Result()
+
+    monkeypatch.setattr(main, "db", lambda: Connection())
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+    response = TestClient(app).patch(
+        "/api/me/profile",
+        json={
+            "display_name": "Alex",
+            "nickname": "Lex",
+            "profile_picture": None,
+            "location": "Cebu City",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["nickname"] == "Lex"
+
+
+def test_history_reset_removes_user_history_and_resets_dashboard_totals(monkeypatch):
+    password_hash = main.hash_password("correct-password")
+
+    class Result:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __init__(self):
+            self.queries = []
+            self.committed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params=()):
+            query = query.lower()
+            self.queries.append(query)
+            if "select password_hash" in query:
+                return Result({"password_hash": password_hash})
+            if "to_regclass" in query:
+                return Result({"present": True})
+            return Result(None)
+
+        def commit(self):
+            self.committed = True
+
+    connection = Connection()
+    monkeypatch.setattr(main, "db", lambda: connection)
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+    response = TestClient(app).post(
+        "/api/history/reset",
+        json={"password": "correct-password", "confirmation": "RESET HISTORY"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "reset"}
+    assert any("delete from fact_daily_checkin" in query for query in connection.queries)
+    assert any("delete from sleep_logs" in query for query in connection.queries)
+    assert any("delete from focus_sessions" in query for query in connection.queries)
+    assert any("set affection_points = 0, current_mood_state = 'neutral'" in query for query in connection.queries)
+    assert connection.committed

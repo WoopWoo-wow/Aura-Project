@@ -1,4 +1,7 @@
 .miku-card { border-color: rgba(135, 226, 220, 0.2); }
+.miku-provider-status { margin-top: 10px; color: var(--muted); }
+.miku-provider-status p + p { margin-top: 4px; }
+.miku-provider-status.unavailable { color: var(--danger); }
 .miku-toggle { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--muted); }
 .miku-toggle input { width: auto; margin: 0; }
 .miku-thought { margin: 10px 0; color: var(--lilac); font-style: italic; }

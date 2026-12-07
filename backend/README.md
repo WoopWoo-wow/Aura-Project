@@ -38,6 +38,8 @@ From the repository root, create a Neon database and run the SQL files in order:
 3. `db/03_insights_columns.sql`
 4. `db/06_daily_checkin_affection.sql` (also apply to existing databases)
 5. `db/07_email_verification.sql` (also apply to existing databases)
+6. `db/08_productivity_features.sql` (also apply to existing databases)
+7. `db/09_profile_customization.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -67,11 +69,12 @@ python ..\csv\train_model.py
 Copy-Item ..\csv\burnout_model.pkl .\burnout_model.pkl
 ```
 
-Set `MIKU_PROVIDER=gemini` (the default) to send personalized analysis to Gemini, or
-`MIKU_PROVIDER=ollama` to keep that analysis on a loopback Ollama service. In Gemini mode,
-the user's check-in history is sent to Google's Gemini API; keep the API key on the backend
-and disclose this data flow to users. For Ollama mode, install Ollama, pull the configured
-model, and start it locally:
+Set `MIKU_PROVIDER=gemini` (the default) to send personalized analysis to Gemini first; if
+Gemini fails, an available loopback Ollama model is used as a fallback. Set
+`MIKU_PROVIDER=ollama` to keep analysis on a loopback Ollama service with no Gemini fallback.
+In Gemini mode, the user's check-in history is sent to Google's Gemini API; keep the API key
+on the backend and disclose this data flow to users. For Ollama mode, install Ollama, pull
+the configured model, and start it locally:
 
 ```powershell
 ollama pull llama3.2:latest
@@ -133,10 +136,18 @@ All endpoints require a valid login token except registration, login, and the li
 | `GET /health` | Unauthenticated API liveness check |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
+| `PATCH /api/me` | Save study-goal and reminder preferences |
+| `PATCH /api/me/profile` | Save profile name, nickname, picture, and city/region |
+| `POST /api/history/reset` | Permanently clear personal check-in and focus history after password confirmation |
+| `DELETE /api/me` | Permanently delete the account after password and typed confirmation |
 | `GET /api/dashboard` | Today's status and recent check-ins |
 | `GET /api/calendar?year=2026&month=12` | This user's check-ins for a calendar month |
 | `GET /api/history/export` | Download this user's check-in history as CSV |
+| `GET /api/history/trends?from_date=2026-01-01&to_date=2026-01-31` | Read date-filtered personal trends |
+| `PATCH /api/checkin/{log_date}` | Edit an existing check-in without changing its saved weather |
+| `DELETE /api/checkin/{log_date}` | Delete one dated check-in |
 | `POST /api/checkin` | Save or update that date's check-in and return risk details |
+| `GET, POST /api/focus-sessions` | List or save completed focus sessions |
 | `POST /api/predict` | Estimate risk without saving a check-in |
 | `POST /api/whatif` | Estimate risk for changed inputs |
 | `GET /api/recovery` | Sleep recovery guidance |
@@ -161,6 +172,14 @@ then requests Miku's configured-AI reaction separately through `/api/miku/react`
 than create duplicate daily records; affection points are adjusted only when that day's
 healthy/unhealthy status changes. The calendar adapter in `frontend/src/api/calendar.js`
 exposes month retrieval, dated saves, history export, and bedtime guidance for the UI.
+The dashboard's History and Focus tabs provide calendar editing/export, date-filtered trends,
+and a 25/5-minute Pomodoro with a 15-minute long break every four completed focus sessions.
+Study-goal reminders are browser/in-app notifications while the dashboard is open; browser
+notifications also require permission. History reset removes check-ins, completed focus sessions,
+and history-based dashboard totals after the current password and exact confirmation text
+`RESET HISTORY`; the profile and preferences remain. Account deletion requires the current
+password and the exact confirmation text `DELETE`. Check-in edits and deletions recalculate later
+rolling sleep debt and mood values.
 
 ## Demo account
 
@@ -197,5 +216,6 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
 - Miku uses the configured Gemini provider by default, or local Ollama when selected; there
   is no scripted response fallback.
 - If live weather is unavailable, the outlook reports that fact and labels model fallbacks clearly.
+- Reminders are not push notifications and cannot fire while the dashboard is closed.
 - Public deployment is not configured. Before deployment, set restrictive frontend origins,
   protect secrets, and review the security and privacy setup.

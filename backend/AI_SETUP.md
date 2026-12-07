@@ -26,8 +26,9 @@ pip install -r requirements_ai.txt
 If PowerShell refuses to run the Activate script: `Set-ExecutionPolicy -Scope Process Bypass`, then try again.
 
 Add these settings to `backend/.env` as needed. Gemini is the default for personalized
-Miku analysis. In Gemini mode, user history is sent to Google's Gemini API. Set
-`MIKU_PROVIDER=ollama` for local-only analysis. Fish Audio is optional.
+Miku analysis. In Gemini mode, user history is sent to Google's Gemini API first; if that
+request fails and a loopback Ollama model is available, Miku uses it as a fallback.
+Set `MIKU_PROVIDER=ollama` for local-only analysis (no Gemini fallback). Fish Audio is optional.
 ```
 DATABASE_URL=...
 JWT_SECRET=...            # 32+ characters
@@ -55,11 +56,11 @@ ollama serve                   # skip if Ollama already runs
 Then start the API with `uvicorn main_ai:app --reload` (not `main:app`).
 Check http://localhost:8000/docs: you should see `/api/miku/*`.
 
-Use `/api/miku/status` to check the selected provider and optional voice. Voice requires
-both `FISH_API_KEY` and a valid `FISH_VOICE_ID`.
+Use `/api/miku/status` or the Miku panel in the frontend to check the selected provider
+and optional voice. If the selected provider is offline, the panel shows its setup steps.
+Voice requires both `FISH_API_KEY` and a valid `FISH_VOICE_ID`.
 
-The frontend remains unchanged by this setup. Start it using the instructions in
-`backend/README.md`; Miku's APIs can be connected to the active UI when its team is ready.
+Start the frontend using the instructions in `backend/README.md`.
 
 ## What was added
 | Feature | Files |

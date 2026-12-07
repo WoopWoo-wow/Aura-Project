@@ -84,7 +84,7 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
         except HTTPException:
             raise
         except AllProvidersFailed as e:
-            raise HTTPException(503, "Miku's configured AI provider is unavailable; no template response was used.") from e
+            raise HTTPException(503, f"Miku's AI providers could not answer: {e}") from e
         except ValueError as e:
             logger.warning("miku returned an invalid analysis response: %s", e)
             raise HTTPException(502, "Miku's AI response did not meet the data-grounding rules. Please try again.") from e
@@ -115,7 +115,7 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
                 timezone_name=body.timezone,
             ).to_dict()
         except AllProvidersFailed as e:
-            raise HTTPException(503, "Miku's configured AI provider is unavailable; no template response was used.") from e
+            raise HTTPException(503, f"Miku's AI providers could not answer: {e}") from e
         except ValueError as e:
             logger.warning("miku returned an invalid outlook analysis: %s", e)
             raise HTTPException(502, "Miku's AI response did not meet the data-grounding rules. Please try again.") from e
@@ -137,7 +137,7 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
         try:
             return companion.ask(user_id, body.question, speak=body.speak).to_dict()
         except AllProvidersFailed as e:
-            raise HTTPException(503, "Miku's configured AI provider is unavailable; no template response was used.") from e
+            raise HTTPException(503, f"Miku's AI providers could not answer: {e}") from e
         except Exception as e:
             logger.exception("miku ask failed")
             raise HTTPException(500, "Miku could not respond. Please try again.") from e

@@ -54,7 +54,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
   if (step === 'code') {
     return (
       <div className="auth-wrap">
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
         <form className="card auth-card" onSubmit={handleVerify}>
           <h1>Check your email</h1>
           <p className="muted">
@@ -82,7 +82,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
 
   return (
     <div className="auth-wrap">
-      <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+      <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
       <form className="card auth-card" onSubmit={handleSubmit}>
         <h1>New here?</h1>
         <p className="muted">Tell me the basics so I can track your terrible sleep.</p>

@@ -35,10 +35,14 @@ class FakeLLM(LLMProvider):
     def __init__(self, name, kind, reply=None, fail=False):
         self.name, self.kind, self.reply, self.fail, self.calls = name, kind, reply, fail, 0
         self.last_prompt = None
+        self.last_system = None
+        self.last_options = None
 
     def generate(self, system, prompt, **kw):
         self.calls += 1
+        self.last_system = system
         self.last_prompt = prompt
+        self.last_options = kw
         if self.fail:
             raise LLMError(f"{self.name} down")
         return self.reply
@@ -142,7 +146,7 @@ def test_personal_analysis_uses_selected_ollama_provider():
 
 
 @needs_model
-def test_personal_analysis_uses_selected_gemini_provider_without_local_fallback():
+def test_personal_analysis_prefers_selected_gemini_provider():
     ollama = FakeLLM("ollama", "local", ANALYSIS)
     gemini = FakeLLM("gemini", "online", ANALYSIS)
     r = companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
@@ -151,12 +155,13 @@ def test_personal_analysis_uses_selected_gemini_provider_without_local_fallback(
 
 
 @needs_model
-def test_selected_gemini_failure_does_not_fall_back_to_ollama():
+def test_selected_gemini_failure_falls_back_to_available_local_ollama():
     ollama = FakeLLM("ollama", "local", ANALYSIS)
     gemini = FakeLLM("gemini", "online", fail=True)
-    with pytest.raises(AllProvidersFailed, match="gemini down"):
-        companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
-    assert gemini.calls == 1 and ollama.calls == 0
+    result = companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
+    assert result.providers == {"insight": "ollama", "speech": "ollama"}
+    assert result.degraded is True
+    assert gemini.calls == 1 and ollama.calls == 1
 
 
 @needs_model
@@ -180,6 +185,28 @@ def test_personal_analysis_prompt_includes_recent_and_all_time_user_history():
     miku.react("u1", BAD_DAY)
     assert "All-time history (14 check-ins)" in ollama.last_prompt
     assert "2026-12-01: sleep 5.5h" in ollama.last_prompt
+
+
+@needs_model
+def test_ask_uses_expressive_persona_without_forcing_history_into_general_questions():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", SPEECH)
+    companion(ollama, gemini, personal_provider="gemini").ask("u1", "Should I drink milk before bed?")
+
+    assert "be glad when things go well" in gemini.last_system
+    assert "Answer naturally and in character" in gemini.last_system
+    assert "Should I drink milk before bed?" in gemini.last_prompt
+    assert "FACTS" not in gemini.last_prompt
+    assert gemini.last_options == {"temperature": 0.8, "json_mode": True}
+
+
+def test_analysis_prompt_allows_optional_gentle_movement_recommendations():
+    persona = MikuPersona(ComparisonReportParser().parse(FIXTURE.read_text()))
+    prompt = persona.analysis_prompt("FACTS\nToday's check-in data.")
+
+    assert "optional gentle general movement" in prompt
+    assert "must not assume fitness/activity data" in prompt
+    assert "prescribe intensity or duration" in prompt
 
 
 def test_ollama_private_analysis_requires_a_loopback_endpoint():
@@ -221,12 +248,59 @@ def test_gemini_uses_configured_model_and_output_budget():
     }
 
 
+def test_gemini_retries_transient_server_errors(monkeypatch):
+    provider = GeminiProvider("test-key", "gemini-flash-latest")
+    statuses = [503, 503, 200]
+    delays = []
+
+    class Response:
+        def __init__(self, status_code):
+            self.status_code = status_code
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def json():
+            return {"candidates": [{"content": {"parts": [{"text": '{"say":"hello"}'}]}}]}
+
+    def fake_post(model, body):
+        return Response(statuses.pop(0))
+
+    monkeypatch.setattr("aura_ai.llm.gemini.time.sleep", delays.append)
+    provider._post = fake_post
+    assert provider.generate("system", "prompt") == '{"say":"hello"}'
+    assert delays == [0.5, 1.0]
+
+
+def test_gemini_reports_persistent_service_unavailable(monkeypatch):
+    provider = GeminiProvider("test-key", "gemini-flash-latest")
+    monkeypatch.setattr("aura_ai.llm.gemini.time.sleep", lambda _: None)
+
+    class Response:
+        status_code = 503
+
+    provider._post = lambda model, body: Response()
+    with pytest.raises(LLMError, match="temporary server failure \\(HTTP 503\\) after 3 attempts"):
+        provider.generate("system", "prompt")
+
+
 @needs_model
 def test_personal_analysis_does_not_send_history_to_online_fallback():
     ollama, gemini = FakeLLM("ollama", "local", fail=True), FakeLLM("gemini", "online", ANALYSIS)
     with pytest.raises(AllProvidersFailed):
         companion(ollama, gemini).react("u1", BAD_DAY)
     assert ollama.calls == 1 and gemini.calls == 0
+
+
+@needs_model
+def test_gemini_failure_reports_rate_limit_when_local_fallback_is_unavailable():
+    ollama = FakeLLM("ollama", "local", fail=True)
+    gemini = FakeLLM("gemini", "online", fail=True)
+    with pytest.raises(AllProvidersFailed, match="gemini down"):
+        companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
+    assert gemini.calls == 1 and ollama.calls == 0
 
 
 @needs_model
@@ -242,7 +316,7 @@ def test_voice_attached_and_voice_failure_is_not_fatal():
     assert ok.react("u1", BAD_DAY, speak=True).audio_base64
     bad = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice(fail=True))
     r = bad.react("u1", BAD_DAY, speak=True)
-    assert r.audio_base64 is None and r.providers["voice"] == "unavailable" and r.say
+    assert r.audio_base64 is None and r.providers["voice"] == "unavailable" and r.say and not r.degraded
 
 
 # ---------------------------------------------------------------- persona parsing, voice, tiers
@@ -265,7 +339,7 @@ def test_persona_system_requires_three_dated_records_for_patterns():
         {"log_date": "2026-12-01"},
     ]))
     assert "VERIFIED DATED HISTORY RECORDS: 1." in one_record
-    assert "forbidden to state or imply any personal pattern" in one_record
+    assert "not enough evidence to establish a trend" in one_record
 
     three_records = persona.speech_system(UserContext(recent_logs=[
         {"log_date": "2026-12-01"},
@@ -327,7 +401,7 @@ def test_api_routes():
 
 
 @needs_model
-def test_api_returns_service_unavailable_instead_of_a_template_when_ai_is_offline():
+def test_api_returns_provider_error_when_ai_is_offline():
     comp = companion(FakeLLM("ollama", "local", fail=True), FakeLLM("gemini", "online", fail=True))
     app = FastAPI()
     app.include_router(build_router(comp, lambda: "u1", lambda latitude=None, longitude=None: (33.0, True)))
@@ -337,4 +411,4 @@ def test_api_returns_service_unavailable_instead_of_a_template_when_ai_is_offlin
 
     response = client.post("/api/miku/react", json=body)
     assert response.status_code == 503
-    assert "no template response" in response.json()["detail"]
+    assert "ollama down" in response.json()["detail"]
