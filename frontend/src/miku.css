@@ -25,7 +25,38 @@
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 .checkin-preferences h4 { margin: 0 0 6px; font-size: 13px; }
+.companion-hub { grid-column: 1 / -1; padding-top: 6px; }
+.companion-hub-heading { margin: 8px 0 16px; }
+.companion-hub-heading .eyebrow { margin-bottom: 5px; }
+.companion-hub-heading h2 { margin: 0 0 5px; font-size: 23px; }
+.companion-hub-heading > p:last-child { margin-bottom: 0; }
+.companion-hub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.companion-feature-card { min-width: 0; }
+.companion-feature-card > p { line-height: 1.6; }
+.companion-notice, .companion-win-note { color: var(--lime); font-size: 12px; }
+.companion-suggestion-list { display: grid; gap: 8px; }
+.companion-suggestion { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.companion-suggestion p { margin: 0; color: #ddd7e8; font-size: 12px; line-height: 1.55; }
+.companion-suggestion button { flex: 0 0 auto; }
+.companion-field { margin: 15px 0 10px; }
+.companion-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.companion-form-row label { margin: 8px 0; }
+.companion-button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.companion-button-row > button { flex: 1 1 130px; width: auto; margin: 0; }
+.companion-action-item { padding: 13px 0; border-bottom: 1px solid var(--line); }
+.companion-action-item:last-child { border-bottom: 0; }
+.companion-action-item > p { margin: 9px 0 4px; font-size: 13px; line-height: 1.55; }
+.companion-win-count { color: var(--lime); font-size: 28px; font-weight: 700; }
+.companion-win-count span { color: var(--muted); font-size: 11px; font-weight: 500; }
+.companion-win-list { margin: 12px 0 0; padding: 0; list-style: none; }
+.companion-win-list li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.companion-win-list li:last-child { border-bottom: 0; }
+.companion-rough-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.companion-rough-options > button { flex: 1 1 135px; width: auto; margin: 0; }
 
 @media (max-width: 560px) {
   .miku-ask { align-items: stretch; }
+  .companion-hub-grid { grid-template-columns: 1fr; }
+  .companion-form-row { grid-template-columns: 1fr; gap: 0; }
+  .companion-suggestion { align-items: stretch; flex-direction: column; }
 }

@@ -11,6 +11,7 @@ from collections import OrderedDict, deque
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
+from uuid import UUID
 
 import bcrypt
 import httpx
@@ -234,6 +235,47 @@ class ResetHistoryIn(BaseModel):
     confirmation: Literal["RESET HISTORY"]
 
 
+class CompanionActionCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    category: Literal["sleep", "screen", "caffeine", "study", "movement", "wellbeing", "other"]
+    action_type: Literal["plan", "experiment"]
+    planned_for: Optional[date] = None
+    experiment_days: Optional[Literal[3, 7]] = None
+
+    @field_validator("title")
+    @classmethod
+    def trim_action_title(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Action title cannot be blank.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_action_type_fields(self):
+        if self.action_type == "experiment":
+            if self.experiment_days is None or self.planned_for is not None:
+                raise ValueError("Experiments need a 3- or 7-day duration and cannot have a plan date.")
+        else:
+            if self.experiment_days is not None:
+                raise ValueError("Plans cannot have an experiment duration.")
+            tomorrow = date.today() + timedelta(days=1)
+            if self.planned_for is not None and self.planned_for != tomorrow:
+                raise ValueError("Plans can only be saved for tomorrow.")
+            self.planned_for = tomorrow
+        return self
+
+
+class CompanionActionUpdate(BaseModel):
+    status: Optional[Literal["done", "skipped"]] = None
+    outcome: Optional[Literal["helped", "no_change", "harder"]] = None
+
+    @model_validator(mode="after")
+    def require_one_update(self):
+        if (self.status is None) == (self.outcome is None):
+            raise ValueError("Provide either a completion status or an experiment outcome.")
+        return self
+
+
 class FocusSessionIn(BaseModel):
     log_date: date
     started_at: datetime
@@ -442,6 +484,7 @@ def reset_history(body: ResetHistoryIn, user_id: str = Depends(get_current_user)
             )
         conn.execute("delete from sleep_logs where user_id = %s", (user_id,))
         conn.execute("delete from focus_sessions where user_id = %s", (user_id,))
+        conn.execute("delete from companion_actions where user_id = %s", (user_id,))
         conn.execute(
             """update users set affection_points = 0, current_mood_state = 'neutral'
                where user_id = %s""",
@@ -1181,6 +1224,57 @@ def build_recap(rows: list) -> dict:
     }
 
 
+def build_weekly_recap(current_rows: list, previous_rows: list, target_sleep_hours: float) -> dict:
+    """Summarize logged sleep without implying a cause or treating missing days as failures."""
+    if not current_rows:
+        return {
+            "status": "empty",
+            "checkins": 0,
+            "message": "Your weekly recap will appear after your next check-in.",
+            "small_win": None,
+            "sleep_change_hours": None,
+        }
+
+    sleeps = [float(row["hours_slept"]) for row in current_rows]
+    average = num(sum(sleeps) / len(sleeps))
+    met_target = sum(sleep >= target_sleep_hours for sleep in sleeps)
+    best = max(current_rows, key=lambda row: float(row["hours_slept"]))
+    status = "ready" if len(current_rows) >= MIN_PER_GROUP + 1 else "building"
+    message = (
+        f"You logged {len(current_rows)} check-in(s) this week, averaging {average}h of sleep. "
+        f"You met your {target_sleep_hours:g}h target on {met_target} logged night(s)."
+    )
+    sleep_change = None
+    if len(current_rows) >= MIN_PER_GROUP + 1 and len(previous_rows) >= MIN_PER_GROUP + 1:
+        previous_average = sum(float(row["hours_slept"]) for row in previous_rows) / len(previous_rows)
+        sleep_change = num(sum(sleeps) / len(sleeps) - previous_average)
+        if sleep_change:
+            direction = "up" if sleep_change > 0 else "down"
+            message += f" Your average was {direction} by {abs(sleep_change)}h compared with the prior week."
+        else:
+            message += " Your average was about the same as the prior week."
+
+    small_win = (
+        f"You met your sleep target on {met_target} logged night(s)."
+        if met_target
+        else "You checked in this week and gave yourself a starting point to learn from."
+    )
+    return {
+        "status": status,
+        "checkins": len(current_rows),
+        "average_sleep_hours": average,
+        "target_sleep_hours": target_sleep_hours,
+        "nights_at_target": met_target,
+        "best_night": {
+            "date": best["log_date"].isoformat(),
+            "hours_slept": num(best["hours_slept"]),
+        },
+        "sleep_change_hours": sleep_change,
+        "message": message,
+        "small_win": small_win,
+    }
+
+
 def compare_groups(key, title, a, b, label_a, label_b, unit, higher_is_better=True):
     """a / b are dicts with n and avg (e.g. high-caffeine days vs other days)."""
     if a["n"] < MIN_PER_GROUP or b["n"] < MIN_PER_GROUP:
@@ -1245,10 +1339,23 @@ def build_patterns(total: int, caf: dict, heat: dict, days: list) -> list:
 
 @app.get("/api/insights")
 def insights(user_id: str = Depends(get_current_user)):
+    today = date.today()
     with db() as conn:
         total = conn.execute(
             "select count(*) as n from sleep_logs where user_id = %s", (user_id,)
         ).fetchone()["n"]
+
+        user = conn.execute(
+            "select target_sleep_hours from users where user_id = %s", (user_id,)
+        ).fetchone()
+        if not user:
+            raise HTTPException(404, "User not found.")
+        weekly_rows = conn.execute(
+            """select log_date, hours_slept from sleep_logs
+               where user_id = %s and log_date >= %s and log_date <= %s
+               order by log_date""",
+            (user_id, today - timedelta(days=13), today),
+        ).fetchall()
 
         last_logs = conn.execute(
             """select log_date, hours_slept, sleep_quality, study_hours, caffeine_cups,
@@ -1288,12 +1395,136 @@ def insights(user_id: str = Depends(get_current_user)):
             (user_id, MIN_PER_GROUP),
         ).fetchall()
 
+    current_week = [row for row in weekly_rows if row["log_date"] >= today - timedelta(days=6)]
+    previous_week = [
+        row for row in weekly_rows
+        if today - timedelta(days=13) <= row["log_date"] < today - timedelta(days=6)
+    ]
     return {
         "total_logs": total,
         "recap": build_recap(last_logs),
+        "weekly_recap": build_weekly_recap(
+            current_week, previous_week, float(user["target_sleep_hours"])
+        ),
         "patterns_unlock_at": MIN_LOGS_FOR_PATTERNS,
         "patterns": build_patterns(total, caf, heat, days),
     }
+
+
+def companion_action_payload(row: dict, today: Optional[date] = None) -> dict:
+    today = today or date.today()
+    experiment_days = row["experiment_days"]
+    can_rate = False
+    days_remaining = None
+    if experiment_days is not None and row["status"] == "active":
+        rate_date = row["created_on"] + timedelta(days=experiment_days)
+        days_remaining = max(0, (rate_date - today).days)
+        can_rate = days_remaining == 0
+    return {
+        "id": str(row["action_id"]),
+        "title": row["title"],
+        "category": row["category"],
+        "action_type": row["action_type"],
+        "status": row["status"],
+        "created_on": row["created_on"].isoformat(),
+        "planned_for": row["planned_for"].isoformat() if row["planned_for"] else None,
+        "experiment_days": experiment_days,
+        "days_remaining": days_remaining,
+        "can_rate": can_rate,
+        "outcome": row["outcome"],
+        "completed_on": row["completed_on"].isoformat() if row["completed_on"] else None,
+    }
+
+
+ACTION_RETURNING = (
+    "action_id, title, category, action_type, status, created_on, planned_for, "
+    "experiment_days, outcome, completed_on"
+)
+
+
+@app.get("/api/companion/actions")
+def companion_actions(user_id: str = Depends(get_current_user)):
+    with db() as conn:
+        rows = conn.execute(
+            f"""select {ACTION_RETURNING} from companion_actions
+                where user_id = %s and status in ('active', 'done')
+                order by case when status = 'active' then 0 else 1 end,
+                         coalesce(completed_on, created_on) desc
+                limit 32""",
+            (user_id,),
+        ).fetchall()
+        wins_count = conn.execute(
+            """select count(*) as n from companion_actions
+               where user_id = %s and status = 'done'""",
+            (user_id,),
+        ).fetchone()["n"]
+    actions = [companion_action_payload(row) for row in rows]
+    wins = [action for action in actions if action["status"] == "done"][:5]
+    return {"actions": actions, "wins_count": wins_count, "wins": wins}
+
+
+@app.post("/api/companion/actions", status_code=201)
+def create_companion_action(body: CompanionActionCreate, user_id: str = Depends(get_current_user)):
+    try:
+        with db() as conn:
+            row = conn.execute(
+                f"""insert into companion_actions
+                        (user_id, title, category, action_type, planned_for, experiment_days)
+                    values (%s, %s, %s, %s, %s, %s)
+                    returning {ACTION_RETURNING}""",
+                (user_id, body.title, body.category, body.action_type,
+                 body.planned_for, body.experiment_days),
+            ).fetchone()
+            conn.commit()
+        return companion_action_payload(row)
+    except psycopg.errors.UniqueViolation as exc:
+        label = "experiment" if body.action_type == "experiment" else "tomorrow plan"
+        raise HTTPException(409, f"You already have an active {label}. Finish or skip it first.") from exc
+    except Exception as exc:
+        raise server_error(exc)
+
+
+@app.patch("/api/companion/actions/{action_id}")
+def update_companion_action(
+    action_id: UUID,
+    body: CompanionActionUpdate,
+    user_id: str = Depends(get_current_user),
+):
+    with db() as conn:
+        current = conn.execute(
+            f"""select {ACTION_RETURNING} from companion_actions
+                where action_id = %s and user_id = %s for update""",
+            (action_id, user_id),
+        ).fetchone()
+        if not current:
+            raise HTTPException(404, "Action not found.")
+        if current["status"] != "active":
+            raise HTTPException(409, "This action is no longer active.")
+
+        if body.outcome:
+            if current["action_type"] != "experiment":
+                raise HTTPException(422, "Only experiments can have an outcome.")
+            rate_date = current["created_on"] + timedelta(days=current["experiment_days"])
+            if date.today() < rate_date:
+                raise HTTPException(409, "Finish the experiment period before rating it.")
+            row = conn.execute(
+                f"""update companion_actions
+                    set status = 'done', outcome = %s, completed_on = current_date
+                    where action_id = %s and user_id = %s
+                    returning {ACTION_RETURNING}""",
+                (body.outcome, action_id, user_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                f"""update companion_actions
+                    set status = %s,
+                        completed_on = case when %s = 'done' then current_date else null end
+                    where action_id = %s and user_id = %s
+                    returning {ACTION_RETURNING}""",
+                (body.status, body.status, action_id, user_id),
+            ).fetchone()
+        conn.commit()
+    return companion_action_payload(row)
 
 
 # =====================  FORECAST-AWARE BEDTIME  =====================

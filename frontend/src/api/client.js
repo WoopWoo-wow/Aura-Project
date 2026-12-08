@@ -73,6 +73,10 @@ export const api = {
     const query = new URLSearchParams({ from_date: fromDate, to_date: toDate })
     return request(`/api/history/trends?${query}`)
   },
+  companionActions: () => request('/api/companion/actions'),
+  createCompanionAction: (body) => request('/api/companion/actions', { method: 'POST', body }),
+  updateCompanionAction: (actionId, body) =>
+    request(`/api/companion/actions/${actionId}`, { method: 'PATCH', body }),
   focusSessions: (fromDate, toDate) => {
     const query = new URLSearchParams({ ...(fromDate && { from_date: fromDate }), ...(toDate && { to_date: toDate }) })
     return request(`/api/focus-sessions${query.size ? `?${query}` : ''}`)

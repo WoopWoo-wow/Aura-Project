@@ -56,7 +56,7 @@ class MikuCompanion:
             self.persona.analysis_prompt(facts),
             temperature=0.2,
             json_mode=True,
-            max_tokens=220,
+            max_tokens=360,
         )
         thought, say, recs = self.persona.parse_analysis(reply.text)
         self.persona.validate_grounding(thought, say, recs, facts, ctx)
@@ -92,7 +92,7 @@ class MikuCompanion:
             self.persona.analysis_prompt(facts),
             temperature=0.2,
             json_mode=True,
-            max_tokens=220,
+            max_tokens=360,
         )
         thought, say, recs = self.persona.parse_analysis(reply.text)
         self.persona.validate_grounding(thought, say, recs, facts, ctx)

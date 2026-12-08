@@ -11,6 +11,9 @@ PostgreSQL check-in history, a scikit-learn risk model, weather data, and the Mi
 - Miku's personalized analysis uses the configured Gemini or local Ollama provider, with
   all-time averages and up to 30 recent check-ins as context. Gemini is the default and
   receives this personal history; provider failures never fall back to scripted advice.
+- Recommendations aim to give a few distinct, actionable ideas grounded in the check-in,
+  varying across relevant sleep, screen, caffeine, and study habits instead of repeating
+  generic bedtime advice.
 - Miku rejects repeated-pattern claims without three dated records and recommendations that
   introduce unsupported time limits or screen-time thresholds.
 - Optional Fish Audio speech synthesis. If voice is unavailable, text replies still work.
@@ -40,6 +43,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 5. `db/07_email_verification.sql` (also apply to existing databases)
 6. `db/08_productivity_features.sql` (also apply to existing databases)
 7. `db/09_profile_customization.sql` (also apply to existing databases)
+8. `db/10_companion_actions.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -90,6 +94,9 @@ uvicorn main_ai:app --reload
 
 Use `main_ai:app` for the current frontend and Miku routes. It includes the existing API
 and adds `/api/miku/*`. The older `main:app` entry point does not include Miku.
+
+The dashboard's weekly recap and saved plans/experiments use `/api/insights` and
+`/api/companion/actions`. Apply migration 10 before using those features.
 
 Open <http://127.0.0.1:8000/docs> for interactive API documentation.
 
