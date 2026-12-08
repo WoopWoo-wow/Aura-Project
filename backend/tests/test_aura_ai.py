@@ -143,6 +143,7 @@ def test_personal_analysis_uses_selected_ollama_provider():
     assert r.providers == {"insight": "ollama", "speech": "ollama"} and not r.degraded
     assert ollama.calls == 1 and gemini.calls == 0
     assert len(r.recommendations) == 2 and r.thought and r.say.startswith("Hmph")
+    assert ollama.last_options["max_tokens"] == 360
 
 
 @needs_model
@@ -207,6 +208,9 @@ def test_analysis_prompt_allows_optional_gentle_movement_recommendations():
     assert "optional gentle general movement" in prompt
     assert "must not assume fitness/activity data" in prompt
     assert "prescribe intensity or duration" in prompt
+    assert "2 or 3 distinct" in prompt
+    assert "rather than defaulting to earlier bedtime advice" in prompt
+    assert "vary the relevant levers" in prompt
 
 
 def test_ollama_private_analysis_requires_a_loopback_endpoint():

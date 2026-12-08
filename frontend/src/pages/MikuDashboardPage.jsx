@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useMikuVoice } from '../hooks/useMikuVoice.js'
 import AuraCard from '../components/AuraCard.jsx'
 import CheckinForm from '../components/CheckinForm.jsx'
+import CompanionHub from '../components/CompanionHub.jsx'
 import HistoryChart from '../components/HistoryChart.jsx'
 import HistoryPanel from '../components/HistoryPanel.jsx'
 import FocusPanel from '../components/FocusPanel.jsx'
@@ -283,6 +284,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             <CheckinForm onSubmit={handleCheckin} busy={busy} user={profile || user} />
             <HistoryChart history={dash?.history} />
           </div>
+          <CompanionHub
+            refreshKey={refreshKey}
+            recommendations={mikuState.data?.recommendations || []}
+            onAsk={handleAsk}
+            asking={asking}
+          />
         </div>
       )}
 
