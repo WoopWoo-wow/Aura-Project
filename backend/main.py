@@ -1532,7 +1532,28 @@ HOT_NIGHT_C = 28.0       # average evening temperature that counts as hot
 HUMID_NIGHT_PCT = 80.0   # average evening humidity that counts as humid
 
 
+import time as _time
+
+_FORECAST_CACHE = {}
+_FORECAST_TTL_SECONDS = 900
+
+
 def get_tonight_forecast(latitude: Optional[float], longitude: Optional[float], timezone_name: Optional[str]):
+    """Cached wrapper: reuse a live forecast for 15 minutes to avoid repeated Open-Meteo calls."""
+    if latitude is None or longitude is None:
+        return None, None, False
+    key = (round(latitude, 2), round(longitude, 2), timezone_name or "auto")
+    now = _time.monotonic()
+    hit = _FORECAST_CACHE.get(key)
+    if hit and now - hit[0] < _FORECAST_TTL_SECONDS:
+        return hit[1]
+    result = _fetch_tonight_forecast(latitude, longitude, timezone_name)
+    if result[2]:
+        _FORECAST_CACHE[key] = (now, result)
+    return result
+
+
+def _fetch_tonight_forecast(latitude: Optional[float], longitude: Optional[float], timezone_name: Optional[str]):
     """Average forecast temperature and humidity for 9 to 11 PM at the supplied location.
     Returns (avg_temp_c, avg_humidity_pct, live). live is False if the call failed."""
     if latitude is None or longitude is None:
