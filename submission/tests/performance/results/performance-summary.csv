@@ -1,0 +1,21 @@
+Metric,Baseline,Load,Stress,Recovery,Retest 1 (cache),Retest 2 (cache)
+Virtual users,1,5,10,1,10,10
+Actual test duration (s),61.4,61.4,62.9,62.1,61.4,63.0
+Total HTTP requests (incl. 1 login),23,111,245,23,331,288
+Successful requests,23,111,245,23,331,288
+Failed requests,0,0,0,0,0,0
+Average response time (ms),1710,1730,1500,1730,836.07,1150
+Minimum response time (ms),822.96,868.83,687.7,821.88,467.75,490.68
+Maximum response time (ms),1860,1990,3260,2170,3330,6640
+p50 response time (ms),1760,1750,1440,1760,546.58,702.34
+p95 response time (ms),1860,1870,2020,1880,2680,4930
+p99 response time (ms),1860,1990,2650,2110,3020,5790
+Throughput (requests/sec),0.3746,1.8073,3.893,0.3705,5.3893,4.5687
+HTTP error rate (%),0,0,0,0,0,0
+Business correctness checks (%),100,100,100,100,100,100
+Threshold status (p95<2000 ms),PASS,PASS,FAIL,PASS,FAIL,FAIL
+CPU utilization observations,6% (Task Manager),6% (Task Manager),7% (Task Manager),2% (Task Manager),7% (Task Manager),Not Monitored
+Memory utilization observations,84% of 7.7 GB (Task Manager),87% of 7.7 GB (Task Manager),86% of 7.7 GB (Task Manager),84% of 7.7 GB (Task Manager),90% of 7.7 GB (Task Manager),Not Monitored
+Database observations,Not Monitored,Not Monitored,Not Monitored,Not Monitored,Not Monitored,Not Monitored
+
+Note: values are copied from the k6 result files in the results folder; ms values converted from seconds where k6 printed seconds; total requests include one login request made in k6 setup().
