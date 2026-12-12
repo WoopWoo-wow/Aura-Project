@@ -13,6 +13,7 @@ export default function CheckinForm({ onSubmit, busy, user }) {
   const [shareLocation, setShareLocation] = useState(false)
   const [locationNotice, setLocationNotice] = useState('')
   const [locating, setLocating] = useState(false)
+  const [inputMode, setInputMode] = useState('slider')
   const [settings, setSettings] = useState({
     target_sleep_hours: Number(user.target_sleep_hours ?? 8),
     worst_habit: user.worst_habit || 'all-nighters',
@@ -62,35 +63,64 @@ export default function CheckinForm({ onSubmit, busy, user }) {
   }
 
   return (
-    <form className="card" onSubmit={handleSubmit}>
-      <h3>Daily check-in</h3>
-      <label className="miku-toggle small">
+    <form className="card checkin-card" onSubmit={handleSubmit}>
+      <div className="card-heading">
+        <div>
+          <p className="section-kicker">TODAY'S CHECK-IN</p>
+          <h3>How are you feeling?</h3>
+        </div>
+        <div className="input-mode-toggle" aria-label="Check-in input method">
+          <button
+            type="button"
+            className={inputMode === 'slider' ? 'mode-active' : ''}
+            onClick={() => setInputMode('slider')}
+            disabled={busy || locating}
+          >
+            Slider
+          </button>
+          <button
+            type="button"
+            className={inputMode === 'manual' ? 'mode-active' : ''}
+            onClick={() => setInputMode('manual')}
+            disabled={busy || locating}
+          >
+            Manual
+          </button>
+        </div>
+      </div>
+
+      <label className="location-toggle small">
         <input
           type="checkbox"
           checked={shareLocation}
           onChange={(e) => setShareLocation(e.target.checked)}
           disabled={busy || locating}
         />
-        Share location for local weather (only for this session)
+        <span>
+          <strong>Use local weather</strong>
+          <small>Coordinates are session-only and are not saved.</small>
+        </span>
       </label>
-      <p className="muted small">Coordinates are used to fetch weather and are not saved to your account.</p>
       {locationNotice && <p className="muted small">{locationNotice}</p>}
-      {FIELDS.map((f) => (
-        <label key={f.name} className="slider">
-          <span>
-            {f.label}: <strong>{values[f.name]} {f.unit}</strong>
-          </span>
-          <input
-            type="range"
-            min={f.min}
-            max={f.max}
-            step={f.step}
-            value={values[f.name]}
-            onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
-            disabled={busy || locating}
-          />
-        </label>
-      ))}
+      <div className={inputMode === 'slider' ? 'checkin-fields' : 'checkin-fields manual-fields'}>
+        {FIELDS.map((f) => (
+          <label key={f.name} className={inputMode === 'slider' ? 'slider' : 'manual-field'}>
+            <span>
+              {f.label}: {inputMode === 'slider' && <strong>{values[f.name]} {f.unit}</strong>}
+            </span>
+            <input
+              type={inputMode === 'slider' ? 'range' : 'number'}
+              min={f.min}
+              max={f.max}
+              step={f.step}
+              value={values[f.name]}
+              onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+              disabled={busy || locating}
+            />
+            {inputMode === 'manual' && <small>{f.unit}</small>}
+          </label>
+        ))}
+      </div>
       <CheckinPreferences
         settings={settings}
         onChange={(field, value) => setSettings((current) => ({ ...current, [field]: value }))}
