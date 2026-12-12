@@ -10,7 +10,7 @@ function initials(name) {
     .toUpperCase()
 }
 
-export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHistory, onDelete }) {
+export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHistory, onDelete, section = 'all' }) {
   const [studyLimit, setStudyLimit] = useState(user.daily_study_limit_hours ?? 6)
   const [remindersEnabled, setRemindersEnabled] = useState(Boolean(user.reminders_enabled))
   const [reminderTime, setReminderTime] = useState((user.reminder_time || '20:00').slice(0, 5))
@@ -146,6 +146,7 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
 
   return (
     <div className="insights-grid settings-grid">
+      {section !== 'preferences' && (
       <form className="card profile-card" onSubmit={saveProfile}>
         <h3>Your profile</h3>
         <p className="muted small">Make your AURA space feel like yours.</p>
@@ -207,6 +208,7 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
         </div>
         <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>
       </form>
+      )}
 
       <form className="card" onSubmit={save}>
         <h3>Study goal and reminders</h3>
@@ -246,6 +248,8 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
         </div>
       </form>
 
+      {section === 'all' && (
+      <>
       <form className="card danger-card" onSubmit={resetHistory}>
         <h3>Reset history</h3>
         <p className="muted small">Permanently remove all check-ins and completed focus sessions, and reset your history-based dashboard totals. Your profile and preferences will stay.</p>
@@ -305,6 +309,8 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
           {busy ? 'Deleting…' : 'Permanently delete account'}
         </button>
       </form>
+      </>
+      )}
       {message && <p className="muted small settings-status" role="status">{message}</p>}
       {error && <p className="error settings-status" role="alert">{error}</p>}
     </div>

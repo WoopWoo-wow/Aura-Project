@@ -1,7 +1,19 @@
 // All talking to the backend happens in this one file.
 // Change VITE_API_URL in .env to point at a deployed backend.
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const TOKEN_KEY = 'aura_token'
+
+export function assertApiUrl() {
+  if (
+    typeof window !== 'undefined'
+    && window.location.protocol === 'https:'
+    && /^https?:\/\/(localhost|127\.0\.0\.1)(:\\d+)?(?:\/|$)/.test(API_URL)
+  ) {
+    throw new Error(
+      'Deployment configuration error: this GitHub Pages build is using localhost as the API. Set AURA_API_URL to the Render HTTPS backend URL and redeploy.',
+    )
+  }
+}
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 export const setToken = (token) => localStorage.setItem(TOKEN_KEY, token)
@@ -23,6 +35,7 @@ function errorMessage(data, status) {
 }
 
 async function request(path, { method = 'GET', body, auth = true, responseType = 'json' } = {}) {
+  assertApiUrl()
   const headers = { 'Content-Type': 'application/json' }
   const token = getToken()
   if (auth && token) headers.Authorization = 'Bearer ' + token

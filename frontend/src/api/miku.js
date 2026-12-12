@@ -1,9 +1,8 @@
 // Miku's endpoints. Separate file so api/client.js stays untouched.
-import { getToken } from './client.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+import { API_URL, assertApiUrl, getToken } from './client.js'
 
 async function call(path, { method = 'GET', body } = {}) {
+  assertApiUrl()
   let res
   try {
     res = await fetch(API_URL + path, {

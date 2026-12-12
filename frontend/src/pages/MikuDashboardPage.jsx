@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client.js'
 import { miku } from '../api/miku.js'
 import { useAuth } from '../context/useAuth.js'
@@ -23,6 +23,7 @@ const TABS = [
   { id: 'insights', label: 'Insights', icon: '✦' },
   { id: 'history', label: 'History', icon: '◷' },
   { id: 'focus', label: 'Focus', icon: '◎' },
+  { id: 'tools', label: 'Sub features', icon: '◆' },
   { id: 'settings', label: 'Settings', icon: '⚙' },
 ]
 
@@ -36,7 +37,6 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [mikuState, setMikuState] = useState({ status: 'idle', data: null, audio: null, error: '' })
-  const [providerStatus, setProviderStatus] = useState(null)
   const [answer, setAnswer] = useState(null)
   const [asking, setAsking] = useState(false)
   const requestId = useRef(0) // ignore Miku replies that belong to an older check-in
@@ -46,19 +46,9 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const [weatherLocation, setWeatherLocation] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0) // bumps after each check-in so other tabs reload
   const [reminderNotice, setReminderNotice] = useState('')
-  const [featurePopup, setFeaturePopup] = useState(null)
   const [showAnalysis, setShowAnalysis] = useState(true)
   const [mikuChatOpen, setMikuChatOpen] = useState(true)
   const [mikuQuestion, setMikuQuestion] = useState('')
-
-  useEffect(() => {
-    if (!featurePopup) return undefined
-    function closeOnEscape(event) {
-      if (event.key === 'Escape') setFeaturePopup(null)
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [featurePopup])
 
   useEffect(() => {
     if (!profile?.reminders_enabled || !profile.reminder_time) return undefined
@@ -85,32 +75,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     return () => window.clearInterval(timer)
   }, [profile, user.username])
 
-  const refreshProviderStatus = useCallback(async () => {
-    try {
-      const status = await miku.status()
-      setProviderStatus({ data: status, error: '' })
-    } catch (err) {
-      setProviderStatus({ data: null, error: err.message })
-    }
-  }, [])
-
   useEffect(() => {
     api
       .dashboard()
       .then(setDash)
       .catch((err) => setError(err.message))
   }, [refreshKey])
-
-  useEffect(() => {
-    let active = true
-    miku
-      .status()
-      .then((status) => active && setProviderStatus({ data: status, error: '' }))
-      .catch((err) => active && setProviderStatus({ data: null, error: err.message }))
-    return () => {
-      active = false
-    }
-  }, [])
 
   async function runMiku(data) {
     const id = ++requestId.current
@@ -124,7 +94,6 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       if (audio && voice.enabled) voice.play(audio.b64, audio.mime)
     } catch (err) {
       if (id !== requestId.current) return
-      if (err.status === 503) await refreshProviderStatus()
       // Miku failing must never break the normal dashboard
       setMikuState({ status: 'error', data: null, audio: null, error: err.message })
     }
@@ -167,7 +136,6 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         voice.play(audio.b64, audio.mime)
       }
     } catch (err) {
-      if (err.status === 503) await refreshProviderStatus()
       setAnswer({ question, say: err.message })
     } finally {
       setAsking(false)
@@ -314,6 +282,33 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
 
       {tab === 'insights' && <InsightsPanel refreshKey={refreshKey} />}
       {tab === 'history' && <HistoryPanel refreshKey={refreshKey} />}
+      {tab === 'tools' && (
+        <div className="subfeatures-page">
+          <section className="subfeatures-heading">
+            <p className="eyebrow"><span aria-hidden="true">◆</span> YOUR EXTRA SUPPORT</p>
+            <h2>Sub features</h2>
+            <p className="muted">Plans, reminders, and small experiments in one place.</p>
+          </section>
+          <div className="subfeatures-layout">
+            <aside className="subfeatures-preferences">
+              <SettingsPanel
+                section="preferences"
+                user={profile || user}
+                onSave={savePreferences}
+                onSaveProfile={saveProfile}
+                onResetHistory={resetHistory}
+                onDelete={deleteAccount}
+              />
+            </aside>
+            <CompanionHub
+              refreshKey={refreshKey}
+              recommendations={mikuState.data?.recommendations || []}
+              onAsk={handleAsk}
+              asking={asking}
+            />
+          </div>
+        </div>
+      )}
       {focusVisited && (
         <div hidden={tab !== 'focus'}>
           <FocusPanel userKey={user.username} />
@@ -396,60 +391,6 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         </button>
       )}
 
-      <div className="feature-dock" aria-label="AURA feature launcher">
-        {featurePopup && (
-          <div className="feature-popover" role="dialog" aria-modal="false" aria-label={`${featurePopup} panel`}>
-            <div className="feature-popover-head">
-              <div>
-                <span className="feature-logo" aria-hidden="true">{featurePopup === 'Companion' ? '☾' : '⌁'}</span>
-                <strong>{featurePopup}</strong>
-              </div>
-              <button type="button" className="popover-close" onClick={() => setFeaturePopup(null)} aria-label="Close panel">×</button>
-            </div>
-            <div className="feature-popover-body">
-              {featurePopup === 'Companion' && (
-                <CompanionHub
-                  refreshKey={refreshKey}
-                  recommendations={mikuState.data?.recommendations || []}
-                  onAsk={handleAsk}
-                  asking={asking}
-                />
-              )}
-              {featurePopup === 'What if' && (
-                <WhatIfPanel lastInputs={lastInputs} weatherLocation={weatherLocation} />
-              )}
-            </div>
-          </div>
-        )}
-        <button
-          type="button"
-          className="feature-launcher"
-          onClick={() => setFeaturePopup((current) => current ? null : 'Companion')}
-          aria-label="Open AURA features"
-          aria-expanded={Boolean(featurePopup)}
-        >
-          <span aria-hidden="true">✦</span>
-          <span className="launcher-label">AURA</span>
-        </button>
-        {featurePopup && (
-          <div className="feature-shortcuts">
-            {[
-              ['Companion', '☾'],
-              ['What if', '⌁'],
-            ].map(([label, icon]) => (
-              <button
-                key={label}
-                type="button"
-                className={featurePopup === label ? 'shortcut-active' : ''}
-                onClick={() => setFeaturePopup(label)}
-              >
-                <span aria-hidden="true">{icon}</span>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   )
 }

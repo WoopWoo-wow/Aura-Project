@@ -37,6 +37,12 @@ jobs:
           case "$VITE_API_URL" in
             */) echo "::error::AURA_API_URL must not end with a slash."; exit 1 ;;
           esac
+      - name: Verify deployed API is reachable
+        env:
+          VITE_API_URL: ${{ vars.AURA_API_URL }}
+        run: |
+          curl --fail --retry 8 --retry-delay 10 --max-time 30 \
+            "$VITE_API_URL/health/ready"
       - name: Install dependencies and build
         working-directory: frontend
         env:

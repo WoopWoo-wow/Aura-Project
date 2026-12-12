@@ -137,6 +137,39 @@ h1, h2, h3 { letter-spacing: -0.035em; }
 .sidebar-rest strong { color: var(--text); }
 .workspace { min-width: 0; }
 
+.subfeatures-heading {
+  padding: 8px 0 18px;
+}
+
+.subfeatures-heading h2 {
+  margin: 0 0 7px;
+  font-size: clamp(28px, 4vw, 40px);
+}
+
+.subfeatures-heading p:last-child {
+  margin: 0;
+}
+
+.subfeatures-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.subfeatures-preferences .settings-grid {
+  display: block;
+}
+
+.subfeatures-preferences .settings-grid > .card {
+  margin: 0;
+}
+
+.subfeatures-layout > .companion-hub {
+  min-width: 0;
+  padding: 0;
+}
+
 .topbar {
   display: flex;
   justify-content: space-between;
@@ -600,6 +633,7 @@ tbody tr:last-child td { border-bottom: 0; }
   }
   .side-nav-item > span:last-child { display: none; }
   .dashboard-grid { grid-template-columns: 1fr; }
+  .subfeatures-layout { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 560px) {
