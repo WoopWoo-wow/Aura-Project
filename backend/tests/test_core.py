@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -126,6 +127,44 @@ def test_weather_fallback_is_not_reported_as_a_real_reading():
         "weather_live": False,
         "weather_cached": False,
     }
+
+
+def test_health_endpoint_returns_a_request_id():
+    response = TestClient(app).get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert response.headers["x-request-id"]
+
+
+def test_request_log_excludes_query_string(caplog):
+    with caplog.at_level(logging.INFO, logger="aura"):
+        response = TestClient(app).get("/health?token=must-not-be-logged")
+    assert response.status_code == 200
+    assert "request_complete" in caplog.text
+    assert "must-not-be-logged" not in caplog.text
+
+
+def test_readiness_checks_database_and_returns_generic_failure(monkeypatch):
+    class HealthyConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def execute(self, query):
+            assert query == "select 1"
+
+    monkeypatch.setattr(main, "db", HealthyConnection)
+    assert TestClient(app).get("/health/ready").json() == {"status": "ready"}
+
+    def unavailable_db():
+        raise main.psycopg.OperationalError("private connection detail")
+
+    monkeypatch.setattr(main, "db", unavailable_db)
+    response = TestClient(app).get("/health/ready")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Required service is unavailable."}
 
 
 @pytest.mark.parametrize(

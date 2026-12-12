@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../context/useAuth.js'
 import AuraCard from '../components/AuraCard.jsx'
 import CheckinForm from '../components/CheckinForm.jsx'
 import HistoryList from '../components/HistoryList.jsx'

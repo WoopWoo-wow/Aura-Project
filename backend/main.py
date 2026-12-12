@@ -11,7 +11,7 @@ from collections import OrderedDict, deque
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import bcrypt
 import httpx
@@ -42,6 +42,35 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def log_request(request: Request, call_next):
+    request_id = str(uuid4())
+    started_at = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception(
+            "request_failed request_id=%s method=%s path=%s",
+            request_id,
+            request.method,
+            request.url.path,
+        )
+        raise
+
+    duration_ms = (time.perf_counter() - started_at) * 1000
+    response.headers["X-Request-ID"] = request_id
+    logger.info(
+        "request_complete request_id=%s method=%s path=%s status_code=%s duration_ms=%.2f",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
+
 
 # ---- ML model (loaded once when the server starts) ----
 model = joblib.load(Path(__file__).parent / "burnout_model.pkl")
@@ -407,6 +436,18 @@ def login(body: LoginIn, request: Request):
 def health():
     """Liveness check; it intentionally does not expose database or secret status."""
     return {"status": "ok"}
+
+
+@app.get("/health/ready", tags=["health"])
+def readiness():
+    """Readiness check for traffic routing; verifies the database without exposing details."""
+    try:
+        with db() as conn:
+            conn.execute("select 1")
+    except psycopg.Error as exc:
+        logger.warning("readiness_check_failed dependency=database error_type=%s", type(exc).__name__)
+        raise HTTPException(503, "Required service is unavailable.") from exc
+    return {"status": "ready"}
 
 
 @app.get("/api/me")

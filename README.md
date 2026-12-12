@@ -38,6 +38,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 5. `db/07_email_verification.sql` (also apply to existing databases)
 6. `db/08_productivity_features.sql` (also apply to existing databases)
 7. `db/09_profile_customization.sql` (also apply to existing databases)
+8. `db/10_companion_actions.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -53,6 +54,8 @@ settings from `.env.ai.example` as needed:
 ```dotenv
 DATABASE_URL=your_neon_connection_string
 JWT_SECRET=a-long-random-secret
+SMTP_USER=your-verification-email
+SMTP_APP_PASSWORD=your-email-provider-app-password
 ```
 
 Keep the `.env` file private; do not commit real credentials. It can also contain optional
@@ -179,7 +182,16 @@ From `backend/`, with the virtual environment active:
 python -m pytest tests -q
 ```
 
-The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a database.
+The complete suite includes database integration tests; use a disposable migrated database and
+seed the synthetic demo account first. GitHub Actions creates its own PostgreSQL service for CI.
+Tests do not require live Gemini, Fish Audio, or Open-Meteo. Ollama is not needed for tests.
+
+## Deployment
+
+GitHub Pages can host the React frontend, but not the FastAPI backend or PostgreSQL. The
+backend must run on a separate Python host. See [docs/deployment.md](./docs/deployment.md) for
+staging setup, required environment variables, and verification steps. Deployment is not
+automatic until the backend host and its secrets are configured.
 
 ## Limitations
 
@@ -207,5 +219,5 @@ The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a 
 - Miku's personalized responses use the configured provider (Gemini by default, or local
   Ollama); there is no scripted fallback. Gemini mode sends the user's history to Google.
 - If live weather is unavailable, the outlook uses assumed weather and reports that fact.
-- Public deployment is not configured. Before deployment, set restrictive frontend origins,
-  protect secrets, and review the security and privacy setup.
+- Performance results are documented in `docs/performance-analysis.md`; the stress p95 target
+  was not consistently met.

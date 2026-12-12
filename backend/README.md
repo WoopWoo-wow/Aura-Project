@@ -53,12 +53,14 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and set `DATABASE_URL` and a strong `JWT_SECRET`. Add optional AI
-settings from `.env.ai.example` as needed:
+Edit `backend/.env` and set `DATABASE_URL`, a strong `JWT_SECRET`, and SMTP credentials for
+verification emails. Add AI settings from `.env.ai.example` as needed:
 
 ```dotenv
 DATABASE_URL=your_neon_connection_string
 JWT_SECRET=a-long-random-secret
+SMTP_USER=your-verification-email
+SMTP_APP_PASSWORD=your-email-provider-app-password
 ```
 
 Keep the `.env` file private; do not commit real credentials. It can also contain optional
@@ -134,6 +136,12 @@ Fish Audio voice requires both `FISH_API_KEY` and `FISH_VOICE_ID`; `/api/miku/st
 whether both are configured. Fish Audio is an external voice service, so avoid sending
 personalized text to it unless that data transfer is acceptable for your deployment.
 
+## Deployment
+
+GitHub Pages hosts only the static frontend; the API needs a separate Python host and managed
+PostgreSQL database. Follow [the deployment guide](../docs/deployment.md) for the staging
+workflow, environment variables, health checks, and pre-release verification.
+
 ## API overview
 
 All endpoints require a valid login token except registration, login, and the liveness check.
@@ -141,6 +149,7 @@ All endpoints require a valid login token except registration, login, and the li
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | Unauthenticated API liveness check |
+| `GET /health/ready` | Unauthenticated readiness check (includes database connectivity) |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
 | `PATCH /api/me` | Save study-goal and reminder preferences |
@@ -172,6 +181,9 @@ All endpoints require a valid login token except registration, login, and the li
 
 Login is limited to 10 failed attempts per client IP in a 15-minute window. The limiter is
 in-memory and applies per backend process. Check-in endpoints reject future `log_date` values.
+HTTP request logs include a generated request ID, method, path, status, and elapsed time; request
+bodies, query strings, and credentials are not logged. The host must retain and monitor stdout
+logs. These operational logs are not a persistent user-facing audit history.
 AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
 (20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
 then requests Miku's configured-AI reaction separately through `/api/miku/react`. The database's
@@ -201,13 +213,15 @@ script; do not use this demo account for real or deployed environments.
 
 ## Tests
 
-From `backend/`, with the virtual environment active:
+From `backend/`, with the virtual environment active. The complete suite includes database
+integration tests; use a disposable migrated database and seed the synthetic demo account first.
+The GitHub Actions workflow creates its own PostgreSQL service, applies migrations, and seeds it.
 
 ```powershell
 python -m pytest tests -q
 ```
 
-The AI tests use fakes and do not require live Ollama, Gemini, Fish Audio, or a database.
+The tests do not require live Gemini, Fish Audio, or Open-Meteo. Ollama is not needed for tests.
 
 ## Limitations
 
