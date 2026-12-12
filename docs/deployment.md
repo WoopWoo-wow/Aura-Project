@@ -1,0 +1,100 @@
+# AURA deployment guide
+
+## Architecture
+
+GitHub Pages hosts the built React frontend only. It does not run Python, PostgreSQL, or
+background services. Deploy the FastAPI application separately and point the frontend at its
+HTTPS API URL:
+
+```text
+Browser -> GitHub Pages frontend -> HTTPS -> FastAPI backend -> PostgreSQL
+                                             |-> Gemini / optional Ollama
+                                             |-> Fish Audio (optional)
+                                             |-> Open-Meteo
+```
+
+The GitHub Pages workflow is manual so it cannot publish a frontend before an API URL is
+configured. Pages sites are public by default; do not treat one as a private staging site.
+
+## Stage 1: prepare the Render backend
+
+The root `render.yaml` defines a **free staging web service** named `aura-api-staging`; it
+does not create a database and does not automatically deploy each push. Free Render services
+can spin down when idle and cold-start slowly, so this is for staging, not a production
+availability guarantee.
+
+In Render, create a Blueprint from this repository and provide the requested environment values.
+Create a separate staging PostgreSQL database (for example, a separate Neon branch/database);
+do not point staging at production data. The backend start command is:
+
+```text
+uvicorn main_ai:app --host 0.0.0.0 --port $PORT
+```
+
+Use the platform's required port syntax if it differs. Deploy the full `backend/` directory,
+including `burnout_model.pkl`, and install `backend/requirements_ai.txt`. The model artifact
+expects the pinned scikit-learn version in that requirements file.
+
+Set these as backend-host environment variables, never as frontend variables:
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Managed PostgreSQL connection string |
+| `JWT_SECRET` | Random secret of at least 32 characters |
+| `FRONTEND_ORIGINS` | Exact frontend origin, e.g. `https://OWNER.github.io` |
+| `MIKU_PROVIDER` | `gemini` or `ollama` |
+| `GEMINI_API_KEY` | Required for Gemini |
+| `GEMINI_MODEL` | For example, `gemini-flash-latest` |
+| `SMTP_USER`, `SMTP_APP_PASSWORD` | Required for verification email |
+| `FISH_API_KEY`, `FISH_VOICE_ID` | Optional voice service |
+
+Gemini mode can fall back to Ollama running locally on the backend host. If that host does not
+run Ollama, a provider failure may mean Miku cannot answer. Verify `/api/miku/status` after
+deployment. Gemini receives personalized check-in history; Fish Audio receives text for
+speech synthesis. Explain these external data flows to users.
+
+Apply database migrations `01`, `02`, `03`, and `06` through `10` from `db/` to the staging
+database before enabling frontend publishing. Apply `04_star_schema.sql` and
+`05_warehouse_etl.sql` only if you intend to use the warehouse analytics. Take a backup before
+applying migrations to any database with real data.
+
+Configure the host's health checks:
+
+- `/health` is a liveness check and does not contact the database.
+- `/health/ready` checks PostgreSQL and returns HTTP 503 if it is unavailable.
+
+## Stage 2: configure GitHub Pages
+
+1. In repository **Settings → Pages**, select **GitHub Actions** as the build source.
+2. Add repository variable `AURA_API_URL` with the Render service's HTTPS base URL, without a
+   trailing slash. It is public configuration, not a secret.
+3. Ensure the backend's `FRONTEND_ORIGINS` contains the exact site origin. For a project site,
+   the origin is `https://OWNER.github.io`; do not include `/REPOSITORY/`.
+4. Run **Actions → Deploy frontend to GitHub Pages → Run workflow**.
+
+The workflow builds `frontend/` and publishes `frontend/dist/`. The Vite API URL is embedded at
+build time, so update `AURA_API_URL` and rerun the workflow after changing API hosts.
+The existing relative Vite base and React `HashRouter` support GitHub Pages project paths.
+
+Do not add API keys, database URLs, SMTP passwords, or JWT secrets to GitHub Pages variables or
+frontend `.env` files. Anything prefixed `VITE_` is included in browser-delivered JavaScript.
+
+## Stage 3: verify before inviting users
+
+- Confirm Pages can load, register, receive verification email, log in, and reach the backend.
+- Complete one check-in and verify Miku, weather, history, calendar, export, and account deletion.
+- Confirm denied location permission does not prevent check-in and does not save coordinates.
+- Check `/health/ready`, backend logs, CORS behavior, and provider status.
+- Test database backup restoration and account deletion on staging.
+- Run k6 only against a controlled staging service. The included script targets local HTTP and
+  has a p95 threshold; do not aim it at production or an unapproved external host.
+- Keep synthetic demo data out of production and do not use real student data during initial
+  verification.
+
+The repository includes CI for backend tests and frontend lint/build. CI is not a substitute
+for an externally hosted staging test, backups, privacy review, or monitoring.
+
+The backend writes request logs to standard output. The host should retain these logs for an
+appropriate, documented period and alert on repeated 5xx responses or readiness failures.
+Request logs intentionally omit bodies, query strings, and credentials; they are not an audit
+record of every user action.

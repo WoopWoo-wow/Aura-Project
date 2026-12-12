@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client.js'
 import { miku } from '../api/miku.js'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../context/useAuth.js'
 import { useMikuVoice } from '../hooks/useMikuVoice.js'
 import AuraCard from '../components/AuraCard.jsx'
 import CheckinForm from '../components/CheckinForm.jsx'
