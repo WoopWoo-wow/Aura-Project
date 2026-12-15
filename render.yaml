@@ -20,7 +20,7 @@ services:
       - key: MIKU_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
-        value: gemini-flash-latest
+        value: gemini-flash-lite-latest
       - key: GEMINI_API_KEY
         sync: false
       - key: SMTP_USER

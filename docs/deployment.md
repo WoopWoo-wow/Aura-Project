@@ -44,7 +44,7 @@ Set these as backend-host environment variables, never as frontend variables:
 | `FRONTEND_ORIGINS` | Exact frontend origin, e.g. `https://OWNER.github.io` |
 | `MIKU_PROVIDER` | `gemini` or `ollama` |
 | `GEMINI_API_KEY` | Required for Gemini |
-| `GEMINI_MODEL` | For example, `gemini-flash-latest` |
+| `GEMINI_MODEL` | For example, `gemini-flash-lite-latest` |
 | `SMTP_USER`, `SMTP_APP_PASSWORD` | Required for verification email |
 | `FISH_API_KEY`, `FISH_VOICE_ID` | Optional voice service |
 

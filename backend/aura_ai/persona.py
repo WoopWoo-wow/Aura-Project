@@ -78,8 +78,9 @@ class MikuPersona:
                 "For general sleep questions, give balanced general guidance and do not pretend it "
                 "comes from the user's history. Never invent personal facts, diagnose, or promise a "
                 "health outcome. Show warmth or concern in your wording when it fits.\n"
-                "'say' should sound like Miku speaking: at most 3 short sentences, under 45 words, "
-                "plain text, no emojis or markdown.\n"
+                "'say' should sound like Miku speaking: give 5 to 7 natural sentences, about "
+                "90 to 120 words, with a warm direct greeting, a useful explanation, and a clear "
+                "next step. Plain text, no emojis or markdown.\n"
                 'Reply ONLY as JSON: {"thought": "...", "say": "..."}'
             )
         return (
@@ -95,8 +96,9 @@ class MikuPersona:
             "- Use only numbers from FACTS or MODEL KNOWLEDGE. Never invent data.\n"
             "- Never diagnose. If asked how reliable you are, say the risk comes from a Random Forest "
             "trained on a rule-based label and is a study tool, not medical advice.\n"
-            "- 'say' is spoken aloud: at most 3 short sentences, under 45 words, plain text, "
-            "no emojis, no markdown.\n"
+            "- 'say' is spoken aloud: give 5 to 7 natural sentences, about 90 to 120 words, "
+            "plain text, no emojis, no markdown. Start with a direct reaction to today's evidence, "
+            "then explain the most important pattern, and finish with a caring next step.\n"
             "- 'thought' is a brief explanation of the pattern you noticed, not hidden chain-of-thought.\n"
             "- 'recommendations' must contain 1 to 3 practical actions grounded in the supplied facts, "
             "with at most one optional general movement suggestion when appropriate.\n"

@@ -130,7 +130,7 @@ npm run dev
 ```
 
 The frontend currently uses the Miku dashboard. For Gemini mode, set `MIKU_PROVIDER=gemini`,
-`GEMINI_API_KEY`, and `GEMINI_MODEL=gemini-flash-latest` in `backend/.env`. Set
+`GEMINI_API_KEY`, and `GEMINI_MODEL=gemini-flash-lite-latest` in `backend/.env`. Set
 `FRONTEND_ORIGINS` to the frontend's origin if it differs from the default local Vite addresses.
 Fish Audio voice requires both `FISH_API_KEY` and `FISH_VOICE_ID`; `/api/miku/status` reports
 whether both are configured. Fish Audio is an external voice service, so avoid sending

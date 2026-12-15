@@ -30,8 +30,8 @@ class AISettings:
 
     # ---- Online AI provider (Gemini receives personalized history in Gemini mode) ----
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-flash-latest"
-    gemini_timeout: float = 30.0
+    gemini_model: str = "gemini-flash-lite-latest"
+    gemini_timeout: float = 45.0
 
     # ---- Voice (Fish Audio): Miku's voice ----
     fish_api_key: str = ""

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import ThemeToggle from '../components/ThemeToggle.jsx'
+import MoodAvatar from '../components/MoodAvatar.jsx'
 
 export default function RegisterPage({ theme, onToggleTheme }) {
   const { user, register, verifyEmail } = useAuth()
@@ -56,6 +57,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
       <div className="auth-wrap">
         <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
         <form className="card auth-card" onSubmit={handleVerify}>
+          <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
           <h1>Check your email</h1>
           <p className="muted">
             I sent a 6-digit code to {form.email}. It expires in 10 minutes.
@@ -84,6 +86,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     <div className="auth-wrap">
       <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
       <form className="card auth-card" onSubmit={handleSubmit}>
+        <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
         <h1>New here?</h1>
         <p className="muted">Tell me the basics so I can track your terrible sleep.</p>
 

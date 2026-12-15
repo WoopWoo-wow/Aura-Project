@@ -15,6 +15,7 @@ import RiskCard from '../components/RiskCard.jsx'
 import SettingsPanel from '../components/SettingsPanel.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import WhatIfPanel from '../components/WhatIfPanel.jsx'
+import MoodAvatar from '../components/MoodAvatar.jsx'
 import '../miku.css'
 
 const TABS = [
@@ -47,8 +48,31 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const [refreshKey, setRefreshKey] = useState(0) // bumps after each check-in so other tabs reload
   const [reminderNotice, setReminderNotice] = useState('')
   const [showAnalysis, setShowAnalysis] = useState(true)
-  const [mikuChatOpen, setMikuChatOpen] = useState(true)
+  const [mikuChatOpen, setMikuChatOpen] = useState(false)
   const [mikuQuestion, setMikuQuestion] = useState('')
+  const [mikuStatus, setMikuStatus] = useState({ loading: true, provider: '', available: false })
+
+  useEffect(() => {
+    let active = true
+    miku.status()
+      .then((status) => {
+        if (!active) return
+        const llm = status?.llm || {}
+        const provider = llm.personal_analysis_provider || ''
+        const providerStatus = provider ? llm[provider] : null
+        setMikuStatus({
+          loading: false,
+          provider,
+          available: Boolean(providerStatus?.available),
+        })
+      })
+      .catch(() => {
+        if (active) setMikuStatus({ loading: false, provider: '', available: false })
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!profile?.reminders_enabled || !profile.reminder_time) return undefined
@@ -87,7 +111,17 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     setAnswer(null)
     setMikuState({ status: 'thinking', data: null, audio: null, error: '' })
     try {
-      const res = await miku.react({ ...data, speak: voice.enabled })
+      let res
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          res = await miku.react({ ...data, speak: voice.enabled })
+          break
+        } catch (err) {
+          const transient = /503|502|temporar|unavailable|server/i.test(err.message)
+          if (!transient || attempt === 2) throw err
+          await new Promise((resolve) => window.setTimeout(resolve, 700 * (attempt + 1)))
+        }
+      }
       if (id !== requestId.current) return
       const audio = res.audio_base64 ? { b64: res.audio_base64, mime: res.audio_mime } : null
       setMikuState({ status: 'ready', data: res, audio, error: '' })
@@ -128,7 +162,17 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     voice.unlock()
     setAsking(true)
     try {
-      const res = await miku.ask(question, voice.enabled)
+      let res
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          res = await miku.ask(question, voice.enabled)
+          break
+        } catch (err) {
+          const transient = /503|502|temporar|unavailable|server/i.test(err.message)
+          if (!transient || attempt === 2) throw err
+          await new Promise((resolve) => window.setTimeout(resolve, 700 * (attempt + 1)))
+        }
+      }
       setAnswer({ question, say: res.say })
       if (res.audio_base64 && voice.enabled) {
         const audio = { b64: res.audio_base64, mime: res.audio_mime }
@@ -264,7 +308,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                 <CheckinForm onSubmit={handleCheckin} busy={busy} user={profile || user} />
                 {showAnalysis && (
                   <aside className="today-analysis" aria-label="Today's analysis">
-                    <AuraCard mood={dash?.current_mood_state} message={message} points={dash?.affection_points} />
+                    <AuraCard
+                      mood={dash?.current_mood_state}
+                      message={message}
+                      points={dash?.affection_points}
+                      thinking={mikuState.status === 'thinking'}
+                    />
                     <RiskCard result={result} />
                     <HistoryChart history={dash?.history} />
                   </aside>
@@ -331,20 +380,41 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         <aside className="miku-chat" aria-label="Ask Miku">
           <div className="miku-chat-head">
             <div className="miku-chat-person">
-              <span className="miku-chat-avatar" aria-hidden="true">✦</span>
+              <span className="miku-chat-avatar">
+                <MoodAvatar mood={dash?.current_mood_state} />
+              </span>
               <div>
                 <strong>Miku</strong>
-                <span><i aria-hidden="true" /> Online</span>
+                <span>
+                  <i
+                    aria-hidden="true"
+                    className={mikuStatus.available ? 'miku-status-online' : 'miku-status-offline'}
+                  />
+                  {mikuStatus.loading
+                    ? 'Checking'
+                    : mikuStatus.available
+                      ? mikuStatus.provider === 'gemini'
+                        ? 'Gemini Flash Lite'
+                        : 'Ollama'
+                      : 'Using grounded fallback'}
+                </span>
               </div>
             </div>
-            <button
-              type="button"
-              className="miku-chat-minimize"
-              onClick={() => setMikuChatOpen(false)}
-              aria-label="Minimize Miku chat"
-            >
-              −
-            </button>
+            <div className="miku-chat-head-actions">
+              {mikuState.status === 'thinking' && (
+                <span className="miku-header-spinner" aria-label="Miku is thinking">
+                  <span className="miku-spinner" aria-hidden="true" />
+                </span>
+              )}
+              <button
+                type="button"
+                className="miku-chat-minimize"
+                onClick={() => setMikuChatOpen(false)}
+                aria-label="Minimize Miku chat"
+              >
+                −
+              </button>
+            </div>
           </div>
 
           <div className="miku-chat-body">
@@ -356,7 +426,10 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                 <p>{answer.say}</p>
               </div>
             ) : mikuState.status === 'thinking' ? (
-              <div className="miku-chat-message miku-chat-thinking">Miku is thinking...</div>
+              <div className="miku-chat-message miku-chat-thinking" role="status" aria-live="polite">
+                <span className="miku-spinner" aria-hidden="true" />
+                Miku is thinking...
+              </div>
             ) : mikuState.status === 'error' ? (
               <div className="miku-chat-message miku-chat-error">{mikuState.error}</div>
             ) : (
@@ -380,15 +453,29 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
           </form>
         </aside>
       ) : (
-        <button
-          type="button"
-          className="miku-chat-reopen"
-          onClick={() => setMikuChatOpen(true)}
-          aria-label="Open Miku chat"
-        >
-          <span aria-hidden="true">✦</span>
-          <span>Miku</span>
-        </button>
+        <aside className="miku-chat-minimized" aria-label="Open Miku chat">
+          <span className="miku-chat-avatar miku-chat-minimized-avatar">
+            <MoodAvatar mood={dash?.current_mood_state} />
+          </span>
+          <button
+            type="button"
+            className="miku-chat-reopen"
+            onClick={() => setMikuChatOpen(true)}
+            aria-label="Open Miku chat"
+          >
+            {mikuState.status === 'thinking' ? (
+              <>
+                <span className="miku-spinner" aria-hidden="true" />
+                <span>Thinking</span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">✦</span>
+                <span>Chat</span>
+              </>
+            )}
+          </button>
+        </aside>
       )}
 
     </div>

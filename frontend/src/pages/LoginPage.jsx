@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import ThemeToggle from '../components/ThemeToggle.jsx'
+import MoodAvatar from '../components/MoodAvatar.jsx'
 
 export default function LoginPage({ theme, onToggleTheme }) {
   const { user, login } = useAuth()
@@ -31,6 +32,7 @@ export default function LoginPage({ theme, onToggleTheme }) {
     <div className="auth-wrap">
       <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
       <form className="card auth-card" onSubmit={handleSubmit}>
+        <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
         <h1>AURA</h1>
         <p className="muted">Log in already. I am not waiting for you!</p>
 

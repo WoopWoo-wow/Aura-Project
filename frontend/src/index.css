@@ -524,20 +524,47 @@ a:hover { color: #ddffad; }
   pointer-events: none;
 }
 
-.aura-top { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.aura-mood-frame {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid rgba(183, 160, 255, 0.2);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(183, 160, 255, 0.12), rgba(255, 131, 183, 0.07));
+}
+.aura-mood-details { min-width: 0; }
 .aura-face {
   display: grid;
-  width: 62px;
-  height: 62px;
-  flex: 0 0 auto;
+  width: 210px;
+  height: 210px;
+  overflow: hidden;
   place-items: center;
   border: 1px solid rgba(183, 160, 255, 0.26);
   border-radius: 20px;
   background: linear-gradient(145deg, rgba(183, 160, 255, 0.18), rgba(255, 131, 183, 0.1));
   font-size: 35px;
 }
-.aura-top h2 { margin: 0 0 6px; }
-.aura-top .small { margin: 7px 0 0; }
+.mood-avatar {
+ display: block;
+ width: 100%;
+ height: 100%;
+ object-fit: contain;
+}
+.auth-miku {
+ width: 160px;
+ height: 160px;
+ margin: 0 auto 14px;
+ overflow: hidden;
+ border: 1px solid rgba(183, 160, 255, 0.26);
+ border-radius: 28px;
+ background: linear-gradient(145deg, rgba(183, 160, 255, 0.18), rgba(255, 131, 183, 0.1));
+}
+.auth-card h1 { text-align: center; }
+.aura-mood-details h2 { margin: 0 0 8px; }
+.aura-mood-details .small { margin: 9px 0 0; line-height: 1.55; }
 .bubble {
   padding: 14px 16px;
   border: 1px solid rgba(183, 160, 255, 0.16);
@@ -682,8 +709,7 @@ tbody tr:last-child td { border-bottom: 0; }
     bottom: 78px;
     width: calc(100vw - 28px);
   }
-  .miku-chat-reopen {
-    top: auto;
+  .miku-chat-minimized {
     right: 14px;
     bottom: 78px;
   }
@@ -827,6 +853,7 @@ body { transition: background 320ms ease, color 260ms ease; }
 :root[data-theme='light'] .miku-h { color: #3e7974; }
 :root[data-theme='light'] .miku-badge { color: #3e7974; }
 :root[data-theme='light'] .miku-chat,
+:root[data-theme='light'] .miku-chat-minimized,
 :root[data-theme='light'] .miku-chat-reopen {
   border-color: rgba(43, 38, 31, 0.22);
   background: rgba(255, 250, 240, 0.96);
@@ -892,6 +919,19 @@ body { transition: background 320ms ease, color 260ms ease; }
   border-bottom: 1px solid var(--line);
 }
 
+.miku-chat-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.miku-header-spinner {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+}
+
 .miku-chat-person {
   display: flex;
   align-items: center;
@@ -922,16 +962,27 @@ body { transition: background 320ms ease, color 260ms ease; }
   box-shadow: 0 0 8px rgba(196, 242, 119, 0.6);
 }
 
+.miku-chat-person span i.miku-status-offline {
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(255, 116, 116, 0.45);
+}
+
 .miku-chat-avatar {
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
   place-items: center;
   border: 1px solid rgba(183, 160, 255, 0.24);
   border-radius: 12px;
   background: linear-gradient(145deg, rgba(183, 160, 255, 0.18), rgba(255, 131, 183, 0.1));
   color: var(--lilac);
   font-size: 19px;
+}
+.miku-chat-avatar .mood-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 button.miku-chat-minimize {
@@ -1026,10 +1077,6 @@ button.miku-chat-minimize {
 }
 
 .miku-chat-reopen {
-  position: fixed;
-  z-index: 18;
-  top: 92px;
-  right: 24px;
   display: flex;
   width: auto;
   align-items: center;
@@ -1042,6 +1089,57 @@ button.miku-chat-minimize {
   color: var(--lime);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
   font-size: 11px;
+}
+
+.miku-chat-minimized {
+  position: fixed;
+  z-index: 18;
+  top: 92px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid rgba(233, 225, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(23, 20, 33, 0.96);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(18px);
+}
+
+.miku-chat-minimized-avatar {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 10px;
+}
+
+.miku-spinner {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  margin-right: 7px;
+  vertical-align: -2px;
+  border: 2px solid rgba(196, 242, 119, 0.28);
+  border-top-color: var(--lime);
+  border-radius: 50%;
+  animation: miku-spin 0.8s linear infinite;
+}
+
+.miku-chat-reopen .miku-spinner {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+
+.miku-thinking-status {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+@keyframes miku-spin {
+  to { transform: rotate(360deg); }
 }
 
 .feature-dock {
@@ -1205,4 +1303,17 @@ button.miku-chat-minimize {
   .theme-toggle { gap: 6px; padding: 7px 9px; font-size: 10px; }
   .theme-toggle.theme-toggle-icon-only { width: 38px; height: 38px; gap: 0; padding: 0; }
   .auth-wrap > .theme-toggle { top: 14px; right: 14px; }
+  .aura-mood-frame {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+  .aura-face {
+    width: min(210px, 100%);
+  }
+  .aura-mood-details { text-align: center; }
+  .auth-miku {
+    width: 150px;
+    height: 150px;
+  }
 }

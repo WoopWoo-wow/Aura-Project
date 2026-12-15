@@ -1,14 +1,17 @@
 import { MOODS, tierFor } from '../utils/affection.js'
+import MoodAvatar from './MoodAvatar.jsx'
 
-export default function AuraCard({ mood, message, points }) {
+export default function AuraCard({ mood, message, points, thinking = false }) {
   const cfg = MOODS[mood] || MOODS.neutral
   const safePoints = points ?? 0
 
   return (
     <div className="card aura-card">
-      <div className="aura-top">
-        <div className="aura-face">{cfg.face}</div>
-        <div>
+      <div className="aura-mood-frame">
+        <div className="aura-face">
+          <MoodAvatar mood={mood} />
+        </div>
+        <div className="aura-mood-details">
           <h2>AURA</h2>
           <span className="pill">{cfg.label}</span>
           <p className="muted small">
@@ -17,7 +20,14 @@ export default function AuraCard({ mood, message, points }) {
         </div>
       </div>
       <div className="bubble">
-        <p>{message || "Miku's AI analysis will appear after your daily check-in."}</p>
+        {thinking ? (
+          <p className="miku-thinking-status" role="status" aria-live="polite">
+            <span className="miku-spinner" aria-hidden="true" />
+            Miku is thinking...
+          </p>
+        ) : (
+          <p>{message || "Miku's AI analysis will appear after your daily check-in."}</p>
+        )}
       </div>
     </div>
   )
