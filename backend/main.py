@@ -5,6 +5,7 @@ import io
 import logging
 import math
 import os
+import smtplib
 import threading
 import time
 from collections import OrderedDict, deque
@@ -127,6 +128,31 @@ class FailedLoginLimiter:
             self._failures.pop(client_ip, None)
 
 
+class VerificationRequestLimiter:
+    """Limit verification-email requests per client IP in this server process."""
+
+    def __init__(self, max_requests: int = 5, window_seconds: int = 15 * 60):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._requests: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def check_and_record(self, client_ip: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            requests = self._requests.setdefault(client_ip, deque())
+            while requests and now - requests[0] >= self.window_seconds:
+                requests.popleft()
+            if len(requests) >= self.max_requests:
+                retry = max(1, math.ceil(self.window_seconds - (now - requests[0])))
+                raise HTTPException(
+                    429,
+                    "Too many verification requests. Try again later.",
+                    headers={"Retry-After": str(retry)},
+                )
+            requests.append(now)
+
+
 class CurrentWeatherCache:
     """Bounded cache of the last real current temperature for each exact location."""
 
@@ -153,6 +179,7 @@ class CurrentWeatherCache:
 
 
 login_attempt_limiter = FailedLoginLimiter()
+verification_request_limiter = VerificationRequestLimiter()
 current_weather_cache = CurrentWeatherCache()
 
 
@@ -203,6 +230,10 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     username: str
     password: str
+
+
+class ResendVerificationIn(BaseModel):
+    email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class UserSettingsIn(BaseModel):
@@ -355,20 +386,57 @@ def register(body: RegisterIn):
             (username, email, hash_password(body.password), body.display_name.strip(),
              body.target_sleep_hours, body.worst_habit),
         ).fetchone()
-        code = make_code()
-        conn.execute(
-            """insert into email_codes (user_id, code_hash, expires_at)
-               values (%s, %s, now() + interval '10 minutes')""",
-            (user["user_id"], hash_password(code)),
-        )
+        code = issue_verification_code(conn, user["user_id"])
         conn.commit()
     try:
         send_code(email, code)
-    except Exception:
-        raise HTTPException(500, "Could not send the verification email.")
+    except (OSError, RuntimeError, smtplib.SMTPException) as exc:
+        logger.warning("verification email delivery failed error_type=%s", type(exc).__name__)
+        raise HTTPException(
+            503,
+            "Could not send the verification email. Use the resend option to try again.",
+        ) from exc
     return {"status": "verify_email", "email": email}
 
-    
+
+def issue_verification_code(conn, user_id: str) -> str:
+    conn.execute(
+        "update email_codes set used = true where user_id = %s and used = false",
+        (user_id,),
+    )
+    code = make_code()
+    conn.execute(
+        """insert into email_codes (user_id, code_hash, expires_at)
+           values (%s, %s, now() + interval '10 minutes')""",
+        (user_id, hash_password(code)),
+    )
+    return code
+
+
+@app.post("/api/auth/resend-verification")
+def resend_verification(body: ResendVerificationIn, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    verification_request_limiter.check_and_record(client_ip)
+    email = body.email.strip().lower()
+    with db() as conn:
+        user = conn.execute(
+            "select user_id, email_verified from users where lower(email) = %s",
+            (email,),
+        ).fetchone()
+        if not user or user["email_verified"]:
+            return {
+                "message": "If an unverified account matches that email, a new code will be sent."
+            }
+        code = issue_verification_code(conn, user["user_id"])
+        conn.commit()
+    try:
+        send_code(email, code)
+    except (OSError, RuntimeError, smtplib.SMTPException) as exc:
+        logger.warning("verification email resend failed error_type=%s", type(exc).__name__)
+        raise HTTPException(503, "Could not send the verification email. Please try again later.") from exc
+    return {"message": "If an unverified account matches that email, a new code will be sent."}
+
+
 class VerifyIn(BaseModel):
     email: str = Field(max_length=120)
     code: str = Field(min_length=6, max_length=6)

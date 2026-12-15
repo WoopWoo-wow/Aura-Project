@@ -210,6 +210,18 @@ def test_outlook_comment_fails_if_local_ai_is_down():
 
 
 @needs_model
+def test_outlook_comment_rejects_invalid_ai_output_without_scripted_fallback():
+    miku = companion_with_outlook(
+        BAD,
+        FakeLLM("ollama", "local", "not JSON"),
+        FakeLLM("gemini", "online", ANALYSIS),
+    )
+
+    with pytest.raises(ValueError, match="invalid analysis"):
+        miku.comment_on_outlook("u1")
+
+
+@needs_model
 def test_outlook_comment_when_locked_still_uses_local_ai_and_history():
     ollama = FakeLLM("ollama", "local", ANALYSIS)
     c = companion_with_outlook(None, ollama, FakeLLM("g", "online", SPEECH))

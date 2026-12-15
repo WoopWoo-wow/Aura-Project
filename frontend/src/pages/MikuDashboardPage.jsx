@@ -50,7 +50,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const [showAnalysis, setShowAnalysis] = useState(true)
   const [mikuChatOpen, setMikuChatOpen] = useState(false)
   const [mikuQuestion, setMikuQuestion] = useState('')
-  const [mikuStatus, setMikuStatus] = useState({ loading: true, provider: '', available: false })
+  const [mikuStatus, setMikuStatus] = useState({
+    loading: true,
+    provider: '',
+    available: false,
+    voiceConfigured: null,
+  })
 
   useEffect(() => {
     let active = true
@@ -64,10 +69,13 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
           loading: false,
           provider,
           available: Boolean(providerStatus?.available),
+          voiceConfigured: Boolean(status?.voice?.configured),
         })
       })
       .catch(() => {
-        if (active) setMikuStatus({ loading: false, provider: '', available: false })
+        if (active) {
+          setMikuStatus({ loading: false, provider: '', available: false, voiceConfigured: null })
+        }
       })
     return () => {
       active = false
@@ -173,7 +181,11 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
           await new Promise((resolve) => window.setTimeout(resolve, 700 * (attempt + 1)))
         }
       }
-      setAnswer({ question, say: res.say })
+      setAnswer({
+        question,
+        say: res.say,
+        voiceUnavailable: res.providers?.voice === 'unavailable',
+      })
       if (res.audio_base64 && voice.enabled) {
         const audio = { b64: res.audio_base64, mime: res.audio_mime }
         setMikuState((s) => ({ ...s, audio }))
@@ -396,11 +408,20 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                       ? mikuStatus.provider === 'gemini'
                         ? 'Gemini Flash Lite'
                         : 'Ollama'
-                      : 'Using grounded fallback'}
+                      : 'AI unavailable'}
                 </span>
               </div>
             </div>
             <div className="miku-chat-head-actions">
+              <label className="miku-voice-toggle">
+                <input
+                  type="checkbox"
+                  checked={voice.enabled}
+                  onChange={voice.toggle}
+                  aria-label="Enable Miku voice"
+                />
+                <span>{voice.enabled ? 'Voice on' : 'Voice off'}</span>
+              </label>
               {mikuState.status === 'thinking' && (
                 <span className="miku-header-spinner" aria-label="Miku is thinking">
                   <span className="miku-spinner" aria-hidden="true" />
@@ -436,6 +457,30 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
               <div className="miku-chat-message">
                 Hi {profile?.nickname || profile?.display_name || user.username}. How did today feel?
               </div>
+            )}
+            {(answer
+              ? answer.voiceUnavailable
+              : mikuState.data?.providers?.voice === 'unavailable') && (
+              <p className="miku-voice-notice" role="status">
+                Miku's voice service is unavailable right now. Her text reply is still available.
+              </p>
+            )}
+            {mikuStatus.voiceConfigured === false && (
+              <p className="miku-voice-notice" role="status">
+                Miku's voice is not configured on this server.
+              </p>
+            )}
+            {mikuState.audio && voice.enabled && (
+              <button
+                type="button"
+                className="secondary miku-chat-replay"
+                onClick={() => {
+                  if (voice.speaking) voice.stop()
+                  else voice.play(mikuState.audio.b64, mikuState.audio.mime)
+                }}
+              >
+                {voice.speaking ? 'Stop voice' : voice.blocked ? 'Tap to hear Miku' : 'Replay voice'}
+              </button>
             )}
           </div>
 

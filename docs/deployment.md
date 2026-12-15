@@ -82,19 +82,30 @@ frontend `.env` files. Anything prefixed `VITE_` is included in browser-delivere
 ## Stage 3: verify before inviting users
 
 - Confirm Pages can load, register, receive verification email, log in, and reach the backend.
+- Test resending verification after an email-delivery failure using a pending synthetic account.
 - Complete one check-in and verify Miku, weather, history, calendar, export, and account deletion.
 - Confirm denied location permission does not prevent check-in and does not save coordinates.
 - Check `/health/ready`, backend logs, CORS behavior, and provider status.
 - Test database backup restoration and account deletion on staging.
 - Run k6 only against a controlled staging service. The included script targets local HTTP and
   has a p95 threshold; do not aim it at production or an unapproved external host.
+- Before release, repeat the 10-VU, 60-second run at least twice and require p95 below 2 seconds,
+  zero HTTP errors, and passing response checks. The recorded retests missed the p95 target, so
+  do not treat the earlier performance results as a production capacity guarantee.
 - Keep synthetic demo data out of production and do not use real student data during initial
   verification.
 
 The repository includes CI for backend tests and frontend lint/build. CI is not a substitute
 for an externally hosted staging test, backups, privacy review, or monitoring.
 
-The backend writes request logs to standard output. The host should retain these logs for an
-appropriate, documented period and alert on repeated 5xx responses or readiness failures.
+The backend writes request logs to standard output. Configure the host to retain these logs for
+a documented period, restrict access, and alert on repeated 5xx responses or readiness failures.
 Request logs intentionally omit bodies, query strings, and credentials; they are not an audit
-record of every user action.
+record of every user action. If an audit trail is required, define its events, access policy, and
+retention separately before adding it; do not turn request logs into a record of sensitive check-in
+content.
+
+The current request limiter and forecast cache are process-local. For multi-instance production,
+move rate limiting to a shared store and monitor database connection saturation. The database
+connection-pool change proposed in [the performance analysis](./performance-analysis.md) remains
+untested; measure it in staging before adopting it.

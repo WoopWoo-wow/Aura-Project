@@ -925,6 +925,19 @@ body { transition: background 320ms ease, color 260ms ease; }
   gap: 7px;
 }
 
+.miku-voice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.miku-voice-toggle input {
+  accent-color: var(--lime);
+}
+
 .miku-header-spinner {
   display: grid;
   width: 28px;
@@ -1074,6 +1087,19 @@ button.miku-chat-minimize {
   color: #202613;
   box-shadow: none;
   line-height: 1;
+}
+
+.miku-chat-replay {
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  font-size: 11px;
+}
+
+.miku-voice-notice {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .miku-chat-reopen {
