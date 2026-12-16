@@ -34,7 +34,7 @@ heuristic rules, and the training data is not a validated measure of real-world 
 
 ## Setup on Windows
 
-From the repository root, create a Neon database and run the SQL files in order:
+From the repository root, create a Neon database and run the core SQL migrations in order:
 
 1. `db/01_schema.sql`
 2. `db/02_auth.sql`
@@ -46,6 +46,10 @@ From the repository root, create a Neon database and run the SQL files in order:
 8. `db/10_companion_actions.sql` (also apply to existing databases)
 9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
 
+`db/04_star_schema.sql` and `db/05_warehouse_etl.sql` are optional; run them only when enabling
+warehouse analytics. If profile picture uploads already save their Cloudinary URL in this Neon
+database, migration 11 has already been applied.
+
 In PowerShell, set up the backend:
 
 ```powershell
@@ -54,13 +58,18 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and set `DATABASE_URL`, a strong `JWT_SECRET`, and SMTP credentials for
-verification emails. Add Cloudinary credentials for profile picture uploads and AI settings
-from `.env.ai.example` as needed:
+Edit `backend/.env` and set `DATABASE_URL` and a strong `JWT_SECRET`. For deployed email,
+configure a Resend API key and verified sender; local development can use Gmail SMTP instead.
+Add Cloudinary credentials for profile picture uploads and AI settings from `.env.ai.example`
+as needed:
 
 ```dotenv
 DATABASE_URL=your_neon_connection_string
 JWT_SECRET=a-long-random-secret
+# Recommended for deployed verification email delivery:
+RESEND_API_KEY=your-resend-api-key
+EMAIL_FROM=AURA <verify@your-domain.example>
+# Local Gmail fallback:
 SMTP_USER=your-verification-email
 SMTP_APP_PASSWORD=your-email-provider-app-password
 CLOUDINARY_CLOUD_NAME=your-cloud-name
@@ -71,6 +80,9 @@ CLOUDINARY_API_SECRET=your-cloudinary-api-secret
 Keep the `.env` file private; do not commit real credentials. It can also contain optional
 settings for Ollama, Gemini, Fish Audio, and the frontend origin. If you already have a
 `.env`, update it rather than replacing it.
+The Render deployment uses Resend's HTTPS API for verification emails; configure
+`RESEND_API_KEY` and a sender allowed by your Resend account as `EMAIL_FROM`. Gmail SMTP remains
+available for local development but may not work from a free hosted service.
 Existing Base64 profile pictures are preserved until the user next saves their profile; that
 save uploads the picture to Cloudinary and replaces the database value with its secure URL.
 New selections are uploaded immediately. The Cloudinary API secret must never be exposed to

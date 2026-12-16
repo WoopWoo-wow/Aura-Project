@@ -23,9 +23,9 @@ services:
         value: gemini-flash-lite-latest
       - key: GEMINI_API_KEY
         sync: false
-      - key: SMTP_USER
+      - key: RESEND_API_KEY
         sync: false
-      - key: SMTP_APP_PASSWORD
+      - key: EMAIL_FROM
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false

@@ -45,18 +45,28 @@ Set these as backend-host environment variables, never as frontend variables:
 | `MIKU_PROVIDER` | `gemini` or `ollama` |
 | `GEMINI_API_KEY` | Required for Gemini |
 | `GEMINI_MODEL` | For example, `gemini-flash-lite-latest` |
-| `SMTP_USER`, `SMTP_APP_PASSWORD` | Required for verification email |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Resend API key and a verified sender for verification email |
 | `FISH_API_KEY`, `FISH_VOICE_ID` | Optional voice service |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Required for profile picture uploads; keep these on the backend |
+
+Verification email uses Resend's HTTPS API on Render rather than Gmail SMTP, avoiding dependence
+on outbound SMTP ports that may be restricted by the hosting plan. Verify a sender domain/address
+with Resend, then set `EMAIL_FROM` to that permitted sender (for example,
+`AURA <verify@your-domain.example>`). Keep the API key only in Render's backend environment.
+Local development can still use the Gmail SMTP fallback configured with `SMTP_USER` and
+`SMTP_APP_PASSWORD`.
 
 Gemini mode can fall back to Ollama running locally on the backend host. If that host does not
 run Ollama, a provider failure may mean Miku cannot answer. Verify `/api/miku/status` after
 deployment. Gemini receives personalized check-in history; Fish Audio receives text for
 speech synthesis. Explain these external data flows to users.
 
-Apply database migrations `01`, `02`, `03`, and `06` through `10` from `db/` to the staging
-database before enabling frontend publishing. Apply `04_star_schema.sql` and
-`05_warehouse_etl.sql` only if you intend to use the warehouse analytics. Take a backup before
+Apply the core migrations to the staging database, in numeric order:
+`01_schema.sql`, `02_auth.sql`, `03_insights_columns.sql`, and `06_daily_checkin_affection.sql`
+through `11_profile_picture_cloudinary.sql`. Migration 11 adds the Cloudinary public ID alongside
+the profile image URL; if profile-picture uploads already work against this database, that
+migration has already been applied. Apply `04_star_schema.sql` and `05_warehouse_etl.sql` only
+when enabling warehouse analytics; they are not prerequisites for the app. Take a backup before
 applying migrations to any database with real data.
 
 Configure the host's health checks:
@@ -76,6 +86,8 @@ Configure the host's health checks:
 The workflow builds `frontend/` and publishes `frontend/dist/`. The Vite API URL is embedded at
 build time, so update `AURA_API_URL` and rerun the workflow after changing API hosts.
 The existing relative Vite base and React `HashRouter` support GitHub Pages project paths.
+The workflow maps `AURA_API_URL` to `VITE_API_URL` and checks `/health/ready` before building
+and publishing; no production frontend `.env` file is needed.
 
 Do not add API keys, database URLs, SMTP passwords, or JWT secrets to GitHub Pages variables or
 frontend `.env` files. Anything prefixed `VITE_` is included in browser-delivered JavaScript.
