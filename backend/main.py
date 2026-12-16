@@ -226,6 +226,7 @@ class RegisterIn(BaseModel):
     email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=8, max_length=72)
     display_name: str = Field(min_length=1, max_length=40)
+    verify_email: bool = True
     target_sleep_hours: float = Field(default=8.0, ge=4, le=12)
     worst_habit: str = Field(default="all-nighters", max_length=40)
 
@@ -391,14 +392,17 @@ def register(body: RegisterIn):
             raise HTTPException(409, "That username or email is already taken.")
         user = conn.execute(
             """insert into users (username, email, password_hash, display_name,
-                                  target_sleep_hours, worst_habit)
-               values (%s, %s, %s, %s, %s, %s)
+                                  target_sleep_hours, worst_habit, email_verification_skipped)
+               values (%s, %s, %s, %s, %s, %s, %s)
                returning user_id""",
             (username, email, hash_password(body.password), body.display_name.strip(),
-             body.target_sleep_hours, body.worst_habit),
+             body.target_sleep_hours, body.worst_habit, not body.verify_email),
         ).fetchone()
-        code = issue_verification_code(conn, user["user_id"])
+        if body.verify_email:
+            code = issue_verification_code(conn, user["user_id"])
         conn.commit()
+    if not body.verify_email:
+        return {"status": "verification_skipped", "email": email}
     try:
         send_code(email, code)
     except (OSError, RuntimeError, smtplib.SMTPException) as exc:
@@ -479,7 +483,11 @@ def verify_email(body: VerifyIn):
             conn.commit()
             raise bad
         conn.execute("update email_codes set used = true where code_id = %s", (row["code_id"],))
-        conn.execute("update users set email_verified = true where user_id = %s", (user["user_id"],))
+        conn.execute(
+            """update users set email_verified = true, email_verification_skipped = false
+               where user_id = %s""",
+            (user["user_id"],),
+        )
         conn.commit()
     return {"access_token": create_token(str(user["user_id"])), "token_type": "bearer"}
 
@@ -491,7 +499,9 @@ def login(body: LoginIn, request: Request):
     try:
         with db() as conn:
             user = conn.execute(
-                "select user_id, password_hash, email, email_verified from users where lower(username) = %s",
+                """select user_id, password_hash, email, email_verified,
+                          email_verification_skipped
+                   from users where lower(username) = %s""",
                 (username,),
             ).fetchone()
     except psycopg.OperationalError as exc:
@@ -506,7 +516,7 @@ def login(body: LoginIn, request: Request):
         login_attempt_limiter.record_failure(client_ip)
         raise HTTPException(401, "Invalid username or password.")
     login_attempt_limiter.clear(client_ip)
-    if user["email"] and not user["email_verified"]:
+    if user["email"] and not user["email_verified"] and not user["email_verification_skipped"]:
         raise HTTPException(403, "Please verify your email first.")
     return {"access_token": create_token(str(user["user_id"])), "token_type": "bearer"}
 

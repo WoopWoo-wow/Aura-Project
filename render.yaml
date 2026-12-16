@@ -23,6 +23,10 @@ services:
         value: gemini-flash-lite-latest
       - key: GEMINI_API_KEY
         sync: false
+      - key: FISH_API_KEY
+        sync: false
+      - key: FISH_VOICE_ID
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

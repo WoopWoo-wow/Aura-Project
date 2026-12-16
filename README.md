@@ -6,7 +6,8 @@ companion called Miku.
 
 ## What is implemented
 
-- Account registration/login with bcrypt password hashing and 24-hour JWTs.
+- Account registration/login with bcrypt password hashing and 24-hour JWTs. Email verification
+  is enabled by default, with an explicit signup option to skip it.
 - Daily check-ins, burnout-risk estimates, and a dashboard with recent history.
 - What-if predictions, sleep recovery guidance, personal insights, and bedtime guidance.
 - Miku's history-aware responses use the configured provider (Gemini by default, or local
@@ -40,6 +41,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 7. `db/09_profile_customization.sql` (also apply to existing databases)
 8. `db/10_companion_actions.sql` (also apply to existing databases)
 9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
+10. `db/12_optional_email_verification.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 

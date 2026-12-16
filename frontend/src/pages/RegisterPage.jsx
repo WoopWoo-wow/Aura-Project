@@ -6,13 +6,14 @@ import ThemeToggle from '../components/ThemeToggle.jsx'
 import MoodAvatar from '../components/MoodAvatar.jsx'
 
 export default function RegisterPage({ theme, onToggleTheme }) {
-  const { user, register, verifyEmail } = useAuth()
+  const { user, login, register, verifyEmail } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({
     username: '',
     email: '',
     password: '',
     display_name: '',
+    verify_email: true,
   })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -33,7 +34,12 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     setError('')
     setNotice('')
     try {
-      await register(form)
+      const result = await register(form)
+      if (result.status === 'verification_skipped') {
+        await login(form.username, form.password)
+        navigate('/')
+        return
+      }
       setStep('code')
     } catch (err) {
       setError(err.message)
@@ -164,6 +170,18 @@ export default function RegisterPage({ theme, onToggleTheme }) {
             required
           />
         </label>
+        <label className="auth-verification-option">
+          <input
+            type="checkbox"
+            checked={form.verify_email}
+            onChange={(e) => update('verify_email', e.target.checked)}
+          />
+          <span>Verify my email (recommended)</span>
+        </label>
+        <p className="muted small auth-verification-note">
+          If unchecked, you can use AURA immediately, but this email will stay unverified. Use an
+          address you own; AURA cannot confirm you control it.
+        </p>
         {error && <p className="error">{error}</p>}
         {notice && <p className="muted small" role="status">{notice}</p>}
         <button type="submit" disabled={busy}>

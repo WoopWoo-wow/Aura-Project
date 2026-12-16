@@ -63,11 +63,15 @@ speech synthesis. Explain these external data flows to users.
 
 Apply the core migrations to the staging database, in numeric order:
 `01_schema.sql`, `02_auth.sql`, `03_insights_columns.sql`, and `06_daily_checkin_affection.sql`
-through `11_profile_picture_cloudinary.sql`. Migration 11 adds the Cloudinary public ID alongside
+through `12_optional_email_verification.sql`. Migration 11 adds the Cloudinary public ID alongside
 the profile image URL; if profile-picture uploads already work against this database, that
-migration has already been applied. Apply `04_star_schema.sql` and `05_warehouse_etl.sql` only
-when enabling warehouse analytics; they are not prerequisites for the app. Take a backup before
-applying migrations to any database with real data.
+migration has already been applied. Migration 12 records accounts that explicitly skip email
+verification; run it before deploying code that supports the signup option. Apply `04_star_schema.sql`
+and `05_warehouse_etl.sql` only when enabling warehouse analytics; they are not prerequisites for
+the app. Take a backup before applying migrations to any database with real data.
+
+The signup checkbox defaults to requiring verification. Users who opt out can log in immediately,
+but their email remains unverified.
 
 Configure the host's health checks:
 

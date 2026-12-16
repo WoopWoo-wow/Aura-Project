@@ -336,6 +336,23 @@ h1, h2, h3 { letter-spacing: -0.035em; }
 .auth-card h1 { margin-bottom: 8px; color: var(--lime); font-size: 29px; letter-spacing: 0.04em; }
 .auth-card > p { line-height: 1.6; }
 .auth-card .small { margin: 18px 0 0; text-align: center; }
+.auth-card .auth-verification-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+.auth-card .auth-verification-option input {
+  width: auto;
+  margin: 3px 0 0;
+  padding: 0;
+}
+.auth-card .auth-verification-note {
+  margin: 0 0 15px;
+  text-align: left;
+  font-size: 11px;
+}
 .center-text { padding: 3rem; text-align: center; color: var(--muted); }
 
 label { display: block; margin: 15px 0; color: #d6d1e2; font-size: 12px; line-height: 1.5; }

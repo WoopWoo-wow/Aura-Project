@@ -44,9 +44,19 @@ class Connection:
                 "user_id": "test-user",
                 "username": username,
                 "email": email,
+                "password_hash": params[2],
                 "email_verified": False,
+                "email_verification_skipped": params[6],
             }
             return Cursor({"user_id": "test-user"})
+        if normalized.startswith(
+            "select user_id, password_hash, email, email_verified, email_verification_skipped "
+            "from users"
+        ):
+            username = params[0]
+            if self.store.user and self.store.user["username"].lower() == username:
+                return Cursor(self.store.user)
+            return Cursor()
         if normalized.startswith("select user_id, email_verified from users"):
             email = params[0]
             if self.store.user and self.store.user["email"].lower() == email:
@@ -113,6 +123,70 @@ def test_registration_can_recover_when_verification_email_delivery_fails(monkeyp
     assert sent == [("fresh@example.org", "654321")]
     assert store.codes[0]["used"] is True
     assert store.codes[1]["used"] is False
+
+
+def test_registration_can_skip_email_verification_and_login(monkeypatch):
+    store = AuthStore()
+    monkeypatch.setattr(main, "db", lambda: Connection(store))
+    monkeypatch.setattr(main, "hash_password", lambda value: "hashed:" + value)
+    monkeypatch.setattr(
+        main, "verify_password", lambda password, hashed: hashed == "hashed:" + password
+    )
+    monkeypatch.setattr(main, "send_code", lambda *_: pytest.fail("No code should be sent"))
+    monkeypatch.setattr(main, "login_attempt_limiter", main.FailedLoginLimiter())
+    client = TestClient(main.app)
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "username": "skip-verify",
+            "email": "skip@example.org",
+            "password": "secure-password",
+            "display_name": "Skip Verify",
+            "verify_email": False,
+        },
+    )
+
+    assert registration.status_code == 200
+    assert registration.json() == {
+        "status": "verification_skipped",
+        "email": "skip@example.org",
+    }
+    assert store.user["email_verified"] is False
+    assert store.user["email_verification_skipped"] is True
+    assert store.codes == []
+
+    login = client.post(
+        "/api/auth/login",
+        json={"username": "skip-verify", "password": "secure-password"},
+    )
+    assert login.status_code == 200
+    assert login.json()["token_type"] == "bearer"
+
+
+def test_login_still_requires_verification_when_not_skipped(monkeypatch):
+    store = AuthStore()
+    store.user = {
+        "user_id": "pending-user",
+        "username": "pending",
+        "email": "pending@example.org",
+        "password_hash": "hashed:secure-password",
+        "email_verified": False,
+        "email_verification_skipped": False,
+    }
+    monkeypatch.setattr(main, "db", lambda: Connection(store))
+    monkeypatch.setattr(
+        main, "verify_password", lambda password, hashed: hashed == "hashed:" + password
+    )
+    monkeypatch.setattr(main, "login_attempt_limiter", main.FailedLoginLimiter())
+
+    response = TestClient(main.app).post(
+        "/api/auth/login",
+        json={"username": "pending", "password": "secure-password"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Please verify your email first."
 
 
 @pytest.mark.parametrize(

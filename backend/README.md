@@ -6,6 +6,8 @@ PostgreSQL check-in history, a scikit-learn risk model, weather data, and the Mi
 ## What is implemented
 
 - Account registration/login with bcrypt password hashing and 24-hour JWTs.
+- Email verification is enabled by default; users may explicitly skip it at signup, in which
+  case their email remains unverified.
 - One saved check-in per user per date, calendar-month history, CSV export, and risk estimates.
 - What-if predictions, sleep recovery guidance, personal insights, and bedtime guidance.
 - Miku's personalized analysis uses the configured Gemini or local Ollama provider, with
@@ -45,6 +47,7 @@ From the repository root, create a Neon database and run the core SQL migrations
 7. `db/09_profile_customization.sql` (also apply to existing databases)
 8. `db/10_companion_actions.sql` (also apply to existing databases)
 9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
+10. `db/12_optional_email_verification.sql` (also apply to existing databases)
 
 `db/04_star_schema.sql` and `db/05_warehouse_etl.sql` are optional; run them only when enabling
 warehouse analytics. If profile picture uploads already save their Cloudinary URL in this Neon
