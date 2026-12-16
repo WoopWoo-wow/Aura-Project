@@ -153,13 +153,16 @@ workflow, environment variables, health checks, and pre-release verification.
 
 ## API overview
 
-All endpoints require a valid login token except registration, login, and the liveness check.
+All endpoints require a valid login token except registration, login, email verification,
+verification resend, and health checks.
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | Unauthenticated API liveness check |
 | `GET /health/ready` | Unauthenticated readiness check (includes database connectivity) |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
+| `POST /api/auth/verify` | Verify a new account's email and obtain a token |
+| `POST /api/auth/resend-verification` | Request a fresh email code for a pending account |
 | `GET /api/me` | Return the logged-in user's profile |
 | `PATCH /api/me` | Save study-goal and reminder preferences |
 | `PATCH /api/me/profile` | Save profile name, nickname, picture, and city/region |
@@ -193,6 +196,8 @@ in-memory and applies per backend process. Check-in endpoints reject future `log
 HTTP request logs include a generated request ID, method, path, status, and elapsed time; request
 bodies, query strings, and credentials are not logged. The host must retain and monitor stdout
 logs. These operational logs are not a persistent user-facing audit history.
+If registration succeeds but SMTP delivery fails, the pending account remains and can request
+a new verification code from the registration screen. Resend requests are limited per client IP.
 AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
 (20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
 then requests Miku's configured-AI reaction separately through `/api/miku/react`. The database's

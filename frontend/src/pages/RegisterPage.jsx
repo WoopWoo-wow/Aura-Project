@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
+import { api } from '../api/client.js'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import MoodAvatar from '../components/MoodAvatar.jsx'
 
@@ -14,7 +15,9 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     display_name: '',
   })
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resending, setResending] = useState(false)
   const [step, setStep] = useState('form')
   const [code, setCode] = useState('')
 
@@ -28,6 +31,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     e.preventDefault()
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       await register(form)
       setStep('code')
@@ -42,6 +46,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     e.preventDefault()
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       await verifyEmail(form.email, code)
       navigate('/')
@@ -49,6 +54,21 @@ export default function RegisterPage({ theme, onToggleTheme }) {
       setError(err.message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function handleResend() {
+    setResending(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.resendVerification(form.email)
+      setNotice(result.message)
+      setStep('code')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setResending(false)
     }
   }
 
@@ -60,7 +80,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
           <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
           <h1>Check your email</h1>
           <p className="muted">
-            I sent a 6-digit code to {form.email}. It expires in 10 minutes.
+            Enter the latest 6-digit code sent to {form.email}. Codes expire after 10 minutes.
           </p>
           <label>
             Verification code
@@ -74,9 +94,23 @@ export default function RegisterPage({ theme, onToggleTheme }) {
             />
           </label>
           {error && <p className="error">{error}</p>}
+          {notice && <p className="muted small" role="status">{notice}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Checking...' : 'Verify and continue'}
           </button>
+          <button type="button" className="secondary" onClick={handleResend} disabled={resending}>
+            {resending ? 'Sending...' : 'Resend verification code'}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => { setStep('form'); setError(''); setNotice('') }}
+          >
+            Back to sign up
+          </button>
+          <p className="muted small">
+            Already verified? <Link to="/login">Log in</Link>
+          </p>
         </form>
       </div>
     )
@@ -131,8 +165,18 @@ export default function RegisterPage({ theme, onToggleTheme }) {
           />
         </label>
         {error && <p className="error">{error}</p>}
+        {notice && <p className="muted small" role="status">{notice}</p>}
         <button type="submit" disabled={busy}>
           {busy ? 'Creating...' : 'Create Account'}
+        </button>
+        <p className="muted small">Already signed up but still need to verify your email?</p>
+        <button
+          type="button"
+          className="secondary"
+          onClick={handleResend}
+          disabled={resending || !form.email.trim()}
+        >
+          {resending ? 'Sending...' : 'Resend verification code'}
         </button>
         <p className="muted small">
           Already have an account? <Link to="/login">Log in</Link>

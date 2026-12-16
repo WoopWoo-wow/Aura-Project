@@ -138,6 +138,9 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
             return companion.ask(user_id, body.question, speak=body.speak).to_dict()
         except AllProvidersFailed as e:
             raise HTTPException(503, f"Miku's AI providers could not answer: {e}") from e
+        except ValueError as e:
+            logger.warning("miku returned an invalid answer: %s", e)
+            raise HTTPException(502, "Miku's AI response was invalid. Please try again.") from e
         except Exception as e:
             logger.exception("miku ask failed")
             raise HTTPException(500, "Miku could not respond. Please try again.") from e

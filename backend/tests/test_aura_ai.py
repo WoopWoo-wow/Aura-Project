@@ -315,6 +315,14 @@ def test_local_ai_offline_fails_instead_of_answering_with_a_template():
 
 
 @needs_model
+def test_invalid_ai_analysis_fails_without_scripted_fallback():
+    miku = companion(FakeLLM("ollama", "local", "not JSON"), FakeLLM("gemini", "online", ANALYSIS))
+
+    with pytest.raises(ValueError, match="invalid analysis"):
+        miku.react("u1", BAD_DAY)
+
+
+@needs_model
 def test_voice_attached_and_voice_failure_is_not_fatal():
     ok = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice())
     assert ok.react("u1", BAD_DAY, speak=True).audio_base64
@@ -416,3 +424,18 @@ def test_api_returns_provider_error_when_ai_is_offline():
     response = client.post("/api/miku/react", json=body)
     assert response.status_code == 503
     assert "ollama down" in response.json()["detail"]
+
+
+@needs_model
+def test_api_reports_invalid_ai_output_instead_of_returning_scripted_analysis():
+    comp = companion(FakeLLM("ollama", "local", "not JSON"), FakeLLM("gemini", "online", ANALYSIS))
+    app = FastAPI()
+    app.include_router(build_router(comp, lambda: "u1", lambda latitude=None, longitude=None: (33.0, True)))
+    client = TestClient(app)
+    body = {"sleep_duration": 5, "study_hours": 8, "screen_time": 3,
+            "caffeine_intake": 4, "sleep_quality": 3}
+
+    response = client.post("/api/miku/react", json=body)
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Miku's AI response did not meet the data-grounding rules. Please try again."

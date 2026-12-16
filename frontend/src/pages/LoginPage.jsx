@@ -57,6 +57,11 @@ export default function LoginPage({ theme, onToggleTheme }) {
         </label>
 
         {error && <p className="error">{error}</p>}
+        {error.toLowerCase().includes('verify') && (
+          <p className="muted small">
+            Need another code? <Link to="/register">Request email verification</Link>
+          </p>
+        )}
         <button type="submit" disabled={busy}>
           {busy ? 'Logging in...' : 'Log in'}
         </button>

@@ -69,6 +69,8 @@ export const api = {
   // accounts
   register: (body) => request('/api/auth/register', { method: 'POST', body, auth: false }),
   login: (body) => request('/api/auth/login', { method: 'POST', body, auth: false }),
+  resendVerification: (email) =>
+    request('/api/auth/resend-verification', { method: 'POST', body: { email }, auth: false }),
   verifyEmail: (body) => request('/api/auth/verify', { method: 'POST', body, auth: false }),
   me: () => request('/api/me'),
   updateSettings: (body) => request('/api/me', { method: 'PATCH', body }),
