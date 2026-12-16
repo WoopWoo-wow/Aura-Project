@@ -21,6 +21,10 @@ PostgreSQL check-in history, a scikit-learn risk model, weather data, and the Mi
 - Optional Fish Audio speech synthesis. If voice is unavailable, text replies still work.
 - Seven-day risk outlook using recent habits and Open-Meteo weather. If weather is
   unavailable, the outlook uses an assumed 30°C and reports that the forecast is not live.
+- The dashboard can search locations and show live current weather alongside the date and
+  time in the selected location's time zone. This uses Open-Meteo and needs no API key.
+- Miku's longer replies are formatted in short paragraphs and receive the user's local time
+  context so time-of-day references can be accurate.
 - Optional star-schema analytics, loaded from the check-in history.
 
 The burnout model is an awareness aid, not a clinical assessment. Its labels are based on
@@ -201,6 +205,8 @@ verification resend, and health checks.
 | `POST /api/miku/ask` | Ask Miku a question |
 | `POST /api/miku/speak` | Convert supplied text to audio |
 | `GET /api/miku/outlook` | Build a seven-day risk outlook |
+| `GET /api/miku/weather/locations?q=Manila` | Search for places to show current weather |
+| `GET /api/miku/weather/current?latitude=14.6&longitude=120.98` | Read live current weather for a location |
 | `POST /api/miku/outlook/comment` | Get Miku's explanation of the outlook |
 | `GET /api/miku/analytics/weather` | Read weather-band analytics |
 | `GET /api/miku/knowledge` | Read the model facts supplied to Miku |

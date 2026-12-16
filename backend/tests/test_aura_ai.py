@@ -335,6 +335,10 @@ def test_voice_attached_and_voice_failure_is_not_fatal():
 def test_persona_parsers_are_tolerant():
     assert MikuPersona.parse_speech('```json\n{"thought":"t","say":"hi"}\n```') == ("t", "hi")
     assert MikuPersona.parse_speech("just plain words") == ("", "just plain words")
+    _, formatted = MikuPersona.parse_speech(
+        '{"say":"First sentence. Second sentence. Third sentence. Fourth sentence. Fifth sentence."}'
+    )
+    assert formatted == "First sentence. Second sentence. Third sentence.\n\nFourth sentence. Fifth sentence."
     assert MikuPersona.parse_recommendations("1. a\n2) b\n* c\n- d") == ["a", "b", "c"]
     assert MikuPersona.parse_analysis(ANALYSIS)[2] == [
         "Aim for your sleep target tonight.",
@@ -342,6 +346,14 @@ def test_persona_parsers_are_tolerant():
     ]
     with pytest.raises(ValueError, match="invalid analysis"):
         MikuPersona.parse_analysis("not JSON")
+
+
+def test_persona_prompt_uses_local_time_and_requests_paragraphs():
+    persona = MikuPersona(ComparisonReportParser().parse(FIXTURE.read_text()))
+    prompt = persona.question_prompt("How was my day?", None, timezone_name="Asia/Manila")
+    assert "CURRENT LOCAL DATE AND TIME:" in prompt
+    assert "Asia/Manila" in prompt
+    assert "2 or 3 short paragraphs" in prompt
 
 
 def test_persona_system_requires_three_dated_records_for_patterns():

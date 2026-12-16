@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from typing import List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .context import UserContext
 from .ml.knowledge import ModelKnowledge
@@ -75,12 +77,14 @@ class MikuPersona:
                 f"{WARMTH[ctx.tier]}\n"
                 f"The user is {ctx.name}. Their target sleep is {ctx.target_sleep_hours}h and their "
                 f"worst habit is {ctx.worst_habit}.\n"
+                "If CURRENT LOCAL DATE AND TIME is supplied in the prompt, use it for any time-of-day "
+                "reference. Otherwise, avoid guessing the time or using a daypart greeting.\n"
                 "For general sleep questions, give balanced general guidance and do not pretend it "
                 "comes from the user's history. Never invent personal facts, diagnose, or promise a "
                 "health outcome. Show warmth or concern in your wording when it fits.\n"
                 "'say' should sound like Miku speaking: give 5 to 7 natural sentences, about "
-                "90 to 120 words, with a warm direct greeting, a useful explanation, and a clear "
-                "next step. Plain text, no emojis or markdown.\n"
+                "90 to 120 words, in 2 or 3 short paragraphs separated by a blank line. Include a "
+                "useful explanation and a clear next step. Plain text, no emojis or markdown.\n"
                 'Reply ONLY as JSON: {"thought": "...", "say": "..."}'
             )
         return (
@@ -91,13 +95,16 @@ class MikuPersona:
             f"{WARMTH[ctx.tier]}\n"
             f"The user is {ctx.name}. Their target sleep is {ctx.target_sleep_hours}h and their "
             f"worst habit is {ctx.worst_habit}.\n"
+            "If CURRENT LOCAL DATE AND TIME is supplied in the facts, use it for any time-of-day "
+            "reference. Otherwise, avoid guessing the time or using a daypart greeting.\n"
             f"VERIFIED DATED HISTORY RECORDS: {history_count}. {history_guidance}\n\n"
             "RULES\n"
             "- Use only numbers from FACTS or MODEL KNOWLEDGE. Never invent data.\n"
             "- Never diagnose. If asked how reliable you are, say the risk comes from a Random Forest "
             "trained on a rule-based label and is a study tool, not medical advice.\n"
             "- 'say' is spoken aloud: give 5 to 7 natural sentences, about 90 to 120 words, "
-            "plain text, no emojis, no markdown. Start with a direct reaction to today's evidence, "
+            "in 2 or 3 short paragraphs separated by a blank line. Use plain text, no emojis or markdown. "
+            "Start with a direct reaction to today's evidence, "
             "then explain the most important pattern, and finish with a caring next step.\n"
             "- 'thought' is a brief explanation of the pattern you noticed, not hidden chain-of-thought.\n"
             "- 'recommendations' must contain 1 to 3 practical actions grounded in the supplied facts, "
@@ -131,7 +138,7 @@ class MikuPersona:
     # ------------------------------------------------------------------ user prompts
     @staticmethod
     def facts(data: CheckinData, pred: RiskPrediction, ctx: UserContext,
-              weather_live: bool = True) -> str:
+              weather_live: bool = True, timezone_name: Optional[str] = None) -> str:
         sleep_delta = round(data.sleep_duration - ctx.target_sleep_hours, 1)
         if sleep_delta > 0:
             sleep_comparison = f"{sleep_delta}h above target"
@@ -159,7 +166,18 @@ class MikuPersona:
         if pred.range_warnings:
             lines.append("Warning, outside training data: " + "; ".join(pred.range_warnings))
         lines.append(ctx.history_summary())
-        return "\n".join(lines)
+        return MikuPersona.add_local_time("\n".join(lines), timezone_name)
+
+    @staticmethod
+    def add_local_time(text: str, timezone_name: Optional[str]) -> str:
+        if not timezone_name:
+            return text
+        try:
+            local_now = datetime.now(ZoneInfo(timezone_name))
+        except ZoneInfoNotFoundError:
+            return text
+        timestamp = local_now.strftime("%A, %B %d, %Y at %I:%M %p")
+        return f"{text}\nCURRENT LOCAL DATE AND TIME: {timestamp} ({timezone_name})."
 
     def analysis_prompt(self, facts: str) -> str:
         return (
@@ -202,13 +220,17 @@ class MikuPersona:
                      response, re.IGNORECASE):
             raise ValueError("Miku's response overstated the supplied evidence.")
 
-    def question_prompt(self, question: str, facts: Optional[str]) -> str:
+    def question_prompt(self, question: str, facts: Optional[str],
+                       timezone_name: Optional[str] = None) -> str:
         context = f"FACTS\n{facts}\n\n" if facts else ""
+        current_time = MikuPersona.add_local_time("", timezone_name).strip()
         return (
-            f"{context}The user asks: {question}\n"
+            f"{context}{current_time}\nThe user asks: {question}\n"
             "Answer directly and naturally as Miku. Be expressive and caring, not a generic assistant. "
             "For personal sleep claims, rely only on supplied facts; otherwise answer general questions "
-            "as general questions without forcing in their history."
+            "as general questions without forcing in their history. Reply in 2 or 3 short paragraphs "
+            "separated by a blank line. Use current local time accurately when it is supplied; otherwise "
+            "do not guess the time or use a daypart greeting."
         )
 
     # ------------------------------------------------------------------ outlook (look-ahead) prompts
@@ -252,10 +274,10 @@ class MikuPersona:
             data = json.loads(cleaned[cleaned.index("{"): cleaned.rindex("}") + 1])
             say = str(data.get("say", "")).strip()
             if say:
-                return str(data.get("thought", "")).strip(), say
+                return str(data.get("thought", "")).strip(), MikuPersona.format_response_text(say)
         except (ValueError, TypeError):
             pass
-        return "", cleaned
+        return "", MikuPersona.format_response_text(cleaned)
 
     @staticmethod
     def parse_analysis(text: str) -> Tuple[str, str, List[str]]:
@@ -279,4 +301,30 @@ class MikuPersona:
             or any(not isinstance(item, str) or not item.strip() for item in recommendations)
         ):
             raise ValueError("Miku returned an incomplete analysis response.")
-        return thought.strip(), say.strip(), [item.strip() for item in recommendations]
+        return (
+            thought.strip(),
+            MikuPersona.format_response_text(say),
+            [item.strip() for item in recommendations],
+        )
+
+    @staticmethod
+    def format_response_text(text: str) -> str:
+        normalized = re.sub(r"\r\n?", "\n", text.strip())
+        paragraphs = [part.strip() for part in re.split(r"\n\s*\n", normalized) if part.strip()]
+        if len(paragraphs) > 1:
+            return "\n\n".join(paragraphs)
+
+        one_line = re.sub(r"\s*\n\s*", " ", normalized)
+        sentences = [sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", one_line) if sentence.strip()]
+        if len(sentences) < 4:
+            return one_line
+
+        paragraph_count = 2 if len(sentences) <= 6 else 3
+        base_size, extra = divmod(len(sentences), paragraph_count)
+        groups = []
+        cursor = 0
+        for index in range(paragraph_count):
+            group_size = base_size + (1 if index < extra else 0)
+            groups.append(" ".join(sentences[cursor:cursor + group_size]))
+            cursor += group_size
+        return "\n\n".join(groups)

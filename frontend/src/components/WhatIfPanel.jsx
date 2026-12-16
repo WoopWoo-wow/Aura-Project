@@ -35,7 +35,16 @@ export default function WhatIfPanel({ lastInputs, weatherLocation }) {
       delete current.latitude
       delete current.longitude
       delete current.timezone
-      const body = { current, ...(weatherLocation || {}) }
+      const body = {
+        current,
+        ...(weatherLocation
+          ? {
+              latitude: weatherLocation.latitude,
+              longitude: weatherLocation.longitude,
+              timezone: weatherLocation.timezone,
+            }
+          : {}),
+      }
       for (const c of CONTROLS) body[c.name] = Number(deltas[c.name])
       setOut(await api.whatif(body))
     } catch (err) {

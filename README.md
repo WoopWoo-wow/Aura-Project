@@ -15,6 +15,9 @@ companion called Miku.
 - Optional Fish Audio speech synthesis. If voice is unavailable, text replies still work.
 - Seven-day risk outlook using recent habits and Open-Meteo weather. If weather is
   unavailable, the outlook uses an assumed 30°C and reports that the forecast is not live.
+- Dashboard header shows the current date and time, with live Open-Meteo temperature for a
+  selected location or searched city. The header clock follows that place's time zone.
+- Miku's longer replies are separated into short paragraphs and use the user's local time context.
 - Optional star-schema analytics, loaded from the check-in history.
 
 The burnout model is an awareness aid, not a clinical assessment. Its labels are based on
@@ -156,6 +159,8 @@ All endpoints require a valid login token except registration, login, and the li
 | `POST /api/miku/ask` | Ask Miku a question |
 | `POST /api/miku/speak` | Convert supplied text to audio |
 | `GET /api/miku/outlook` | Build a seven-day risk outlook |
+| `GET /api/miku/weather/locations?q=Manila` | Search for places to show current weather |
+| `GET /api/miku/weather/current?latitude=14.6&longitude=120.98` | Read live current weather for a location |
 | `POST /api/miku/outlook/comment` | Get Miku's explanation of the outlook |
 | `GET /api/miku/analytics/weather` | Read weather-band analytics |
 | `GET /api/miku/knowledge` | Read the model facts supplied to Miku |

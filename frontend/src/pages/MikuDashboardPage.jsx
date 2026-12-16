@@ -16,6 +16,7 @@ import SettingsPanel from '../components/SettingsPanel.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import WhatIfPanel from '../components/WhatIfPanel.jsx'
 import MoodAvatar from '../components/MoodAvatar.jsx'
+import WeatherClock from '../components/WeatherClock.jsx'
 import '../miku.css'
 
 const TABS = [
@@ -27,6 +28,17 @@ const TABS = [
   { id: 'tools', label: 'Sub features', icon: '◆' },
   { id: 'settings', label: 'Settings', icon: '⚙' },
 ]
+
+function browserTimezone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+}
+
+function greetingFor(date) {
+  const hour = date.getHours()
+  if (hour >= 5 && hour < 12) return 'Good morning'
+  if (hour >= 12 && hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
 
 // Same as DashboardPage, plus Miku. The old page is untouched; App.jsx decides which one is used.
 export default function MikuDashboardPage({ theme, onToggleTheme }) {
@@ -56,6 +68,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     available: false,
     voiceConfigured: null,
   })
+  const [clockNow, setClockNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(new Date()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -152,13 +170,16 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       setResult(res)
       setDash(res.dashboard)
       setLastInputs(data)
-      setWeatherLocation(
-        data.latitude != null && data.longitude != null
-          ? { latitude: data.latitude, longitude: data.longitude, timezone: data.timezone }
-          : null,
-      )
+      if (data.latitude != null && data.longitude != null) {
+        setWeatherLocation({
+          latitude: data.latitude,
+          longitude: data.longitude,
+          timezone: data.timezone,
+          label: 'My location',
+        })
+      }
       setRefreshKey((k) => k + 1)
-      runMiku(data) // not awaited: the dashboard shows now, Miku joins when she is ready
+      runMiku({ ...data, timezone: data.timezone || browserTimezone() }) // Miku joins when she is ready
     } catch (err) {
       setError(err.message)
     } finally {
@@ -173,7 +194,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       let res
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
-          res = await miku.ask(question, voice.enabled)
+          res = await miku.ask(question, voice.enabled, browserTimezone())
           break
         } catch (err) {
           const transient = /503|502|temporar|unavailable|server/i.test(err.message)
@@ -260,9 +281,10 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
           <span className="brand-symbol">
             <MoodAvatar mood="neutral" className="brand-avatar" />
           </span>
-          <div>
+          <div className="brand-copy">
             <h1>AURA</h1>
             <p>sleep, in better balance</p>
+            <WeatherClock weatherLocation={weatherLocation} onLocationChange={setWeatherLocation} />
           </div>
         </div>
         <div className="topbar-right">
@@ -319,7 +341,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
               <section className="page-intro compact-intro">
                 <div>
                   <p className="eyebrow"><span aria-hidden="true">✳</span> YOUR REST, IN REAL TIME</p>
-                  <h2>Good evening, <em>{profile?.nickname || profile?.display_name || user.username}</em></h2>
+                  <h2>{greetingFor(clockNow)}, <em>{profile?.nickname || profile?.display_name || user.username}</em></h2>
                 </div>
                 <button
                   type="button"

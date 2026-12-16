@@ -33,7 +33,11 @@ export default function OutlookCard({ voice, refreshKey, weatherLocation }) {
     voice.unlock()
     setBusy(true)
     try {
-      const res = await miku.outlookComment(voice.enabled, weatherLocation)
+      const location = {
+        ...(weatherLocation || {}),
+        timezone: weatherLocation?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      }
+      const res = await miku.outlookComment(voice.enabled, location)
       setComment(res)
       if (res.audio_base64) {
         const a = { b64: res.audio_base64, mime: res.audio_mime }

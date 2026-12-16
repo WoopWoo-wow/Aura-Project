@@ -17,7 +17,7 @@ from aura_ai.ml.predictor import BurnoutPredictor
 from aura_ai.outlook import HabitProfile, RiskForecaster
 from aura_ai.persona import MikuPersona
 from aura_ai.security import RateLimiter, check_jwt_secret, harden_app
-from aura_ai.weather import DayForecast, OpenMeteoClient
+from aura_ai.weather import DayForecast, OpenMeteoClient, WeatherUnavailable
 from tests.test_aura_ai import ANALYSIS, FIXTURE, MODEL, FakeLLM, FakeRepo, FakeVoice, RECS, SPEECH, needs_model
 
 START = date(2026, 11, 20)
@@ -91,6 +91,77 @@ def test_open_meteo_falls_back_and_caches(monkeypatch):
     monkeypatch.setattr(httpx, "get", boom)          # second call must come from cache
     second, live2 = client.upcoming(3, latitude=7.1, longitude=125.6)
     assert live1 and live2 and first == second
+
+
+def test_open_meteo_searches_and_normalizes_places(monkeypatch):
+    class Response:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"results": [{
+                "name": "Manila",
+                "admin1": "Metro Manila",
+                "country": "Philippines",
+                "latitude": 14.6,
+                "longitude": 120.98,
+                "timezone": "Asia/Manila",
+            }]}
+
+    seen = []
+    monkeypatch.setattr(httpx, "get", lambda url, **kwargs: (seen.append((url, kwargs)) or Response()))
+    places = OpenMeteoClient().search_locations("  Manila  ")
+    assert places == [{
+        "name": "Manila",
+        "admin1": "Metro Manila",
+        "country": "Philippines",
+        "latitude": 14.6,
+        "longitude": 120.98,
+        "timezone": "Asia/Manila",
+    }]
+    assert seen[0][1]["params"]["name"] == "Manila"
+
+
+def test_open_meteo_current_weather_returns_live_values_and_caches(monkeypatch):
+    calls = []
+
+    class Response:
+        def raise_for_status(self): pass
+        def json(self):
+            return {
+                "timezone": "Asia/Manila",
+                "current": {
+                    "temperature_2m": 29.6,
+                    "apparent_temperature": 34.1,
+                    "weather_code": 2,
+                    "time": "2026-12-16T22:00",
+                },
+            }
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return Response()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    client = OpenMeteoClient()
+    result = client.current(14.6, 120.98, "Asia/Manila")
+    cached = client.current(14.6, 120.98, "Asia/Manila")
+    assert result == {
+        "temperature_c": 29.6,
+        "apparent_temperature_c": 34.1,
+        "weather_code": 2,
+        "observed_at": "2026-12-16T22:00",
+        "timezone": "Asia/Manila",
+        "weather_live": True,
+    }
+    assert cached == result and len(calls) == 1
+
+
+def test_open_meteo_current_weather_surfaces_provider_failure(monkeypatch):
+    def fail(*args, **kwargs):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(httpx, "get", fail)
+    with pytest.raises(WeatherUnavailable, match="Live weather"):
+        OpenMeteoClient().current(14.6, 120.98)
 
 
 def test_open_meteo_cache_is_scoped_to_each_location(monkeypatch):
@@ -245,6 +316,38 @@ def test_api_outlook_endpoints_and_analytics_fallback():
     assert r["say"] and r["audio_base64"]
     a = c.get("/api/miku/analytics/weather").json()
     assert a["ready"] is False and "load_star.py" in a["message"]   # no warehouse configured
+
+
+@needs_model
+def test_api_weather_location_and_current_endpoints():
+    comp = companion_with_outlook(BAD, FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH))
+    weather = comp.forecaster.weather
+    weather.search_locations = lambda query: [{
+        "name": query,
+        "admin1": "Metro Manila",
+        "country": "Philippines",
+        "latitude": 14.6,
+        "longitude": 120.98,
+        "timezone": "Asia/Manila",
+    }]
+    weather.current = lambda latitude, longitude, timezone_name: {
+        "temperature_c": 29.6,
+        "observed_at": "2026-12-16T22:00",
+        "timezone": timezone_name,
+        "weather_live": True,
+    }
+    app = FastAPI()
+    app.include_router(build_router(comp, lambda: "u1", lambda latitude=None, longitude=None: (33.0, True)))
+    client = TestClient(app)
+
+    locations = client.get("/api/miku/weather/locations?q=Manila")
+    current = client.get(
+        "/api/miku/weather/current?latitude=14.6&longitude=120.98&timezone=Asia%2FManila"
+    )
+    assert locations.status_code == 200 and locations.json()[0]["name"] == "Manila"
+    assert current.status_code == 200 and current.json()["temperature_c"] == 29.6
+    assert client.get("/api/miku/weather/locations?q=a").status_code == 422
+    assert client.get("/api/miku/weather/current?latitude=91&longitude=120").status_code == 422
 
 
 @needs_model

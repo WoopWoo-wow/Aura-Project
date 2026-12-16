@@ -11,6 +11,7 @@ from .companion import MikuCompanion
 from .llm.router import AllProvidersFailed
 from .ml.predictor import CheckinData
 from .security import RateLimiter
+from .weather import WeatherUnavailable
 from .voice.fish import VoiceError
 
 logger = logging.getLogger("aura.ai")
@@ -40,6 +41,7 @@ class MikuReactIn(WeatherLocationIn):
 class MikuAskIn(BaseModel):
     question: str = Field(min_length=1, max_length=300)
     speak: bool = False
+    timezone: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class MikuSpeakIn(BaseModel):
@@ -71,6 +73,30 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
         """The trained-model facts Miku was given (for a 'what Miku knows' panel in React)."""
         return companion.knowledge().to_dict()
 
+    @router.get("/weather/locations")
+    def weather_locations(
+        q: str = Query(min_length=2, max_length=100),
+        user_id: str = Depends(get_current_user),
+    ):
+        try:
+            return companion.search_weather_locations(q)
+        except WeatherUnavailable as e:
+            logger.warning("weather place search failed: %s", e)
+            raise HTTPException(502, "Place search is temporarily unavailable.") from e
+
+    @router.get("/weather/current")
+    def current_weather(
+        latitude: float = Query(ge=-90, le=90),
+        longitude: float = Query(ge=-180, le=180),
+        timezone_name: str = Query("auto", alias="timezone", min_length=1, max_length=64),
+        user_id: str = Depends(get_current_user),
+    ):
+        try:
+            return companion.current_weather(latitude, longitude, timezone_name)
+        except WeatherUnavailable as e:
+            logger.warning("current weather request failed: %s", e)
+            raise HTTPException(502, "Live weather is temporarily unavailable.") from e
+
     @router.post("/react")
     def react(body: MikuReactIn, user_id: str = Depends(limited_user)):
         """Check-in numbers in -> risk + recommendations + Miku's thought and spoken line out."""
@@ -78,7 +104,13 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
             temp, weather_ok = get_temperature(body.latitude, body.longitude)
             data = CheckinData(body.sleep_duration, body.study_hours, body.screen_time,
                                body.caffeine_intake, body.sleep_quality, temp)
-            out = companion.react(user_id, data, speak=body.speak, weather_live=weather_ok).to_dict()
+            out = companion.react(
+                user_id,
+                data,
+                speak=body.speak,
+                weather_live=weather_ok,
+                timezone_name=body.timezone,
+            ).to_dict()
             out["temperature_c"], out["weather_live"] = temp if weather_ok else None, weather_ok
             return out
         except HTTPException:
@@ -135,7 +167,9 @@ def build_router(companion: MikuCompanion, get_current_user: Callable,
     @router.post("/ask")
     def ask(body: MikuAskIn, user_id: str = Depends(limited_user)):
         try:
-            return companion.ask(user_id, body.question, speak=body.speak).to_dict()
+            return companion.ask(
+                user_id, body.question, speak=body.speak, timezone_name=body.timezone
+            ).to_dict()
         except AllProvidersFailed as e:
             raise HTTPException(503, f"Miku's AI providers could not answer: {e}") from e
         except ValueError as e:

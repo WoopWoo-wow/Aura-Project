@@ -13,6 +13,7 @@ from .ml.predictor import BurnoutPredictor, CheckinData
 from .persona import MikuPersona
 from .outlook import Outlook, RiskForecaster
 from .voice.fish import TTSProvider, VoiceError
+from .weather import WeatherUnavailable
 from .warehouse import StarSchemaWarehouse
 
 logger = logging.getLogger("aura.ai")
@@ -47,10 +48,12 @@ class MikuCompanion:
 
     # ---------------------------------------------------------------- main flow
     def react(self, user_id: str, data: CheckinData, speak: bool = False,
-              weather_live: bool = True) -> CompanionResponse:
+              weather_live: bool = True, timezone_name: Optional[str] = None) -> CompanionResponse:
         ctx = self.repository.get(user_id)
         pred = self.predictor.predict(data)
-        facts = self.persona.facts(data, pred, ctx, weather_live=weather_live)
+        facts = self.persona.facts(
+            data, pred, ctx, weather_live=weather_live, timezone_name=timezone_name
+        )
         reply = self.llm.personal(
             self.persona.speech_system(ctx),
             self.persona.analysis_prompt(facts),
@@ -76,6 +79,16 @@ class MikuCompanion:
             raise RuntimeError("outlook is not enabled")
         return self.forecaster.outlook(user_id, latitude, longitude, timezone_name)
 
+    def search_weather_locations(self, query: str) -> list:
+        if not self.forecaster:
+            raise WeatherUnavailable("Weather is not enabled.")
+        return self.forecaster.weather.search_locations(query)
+
+    def current_weather(self, latitude: float, longitude: float, timezone_name: str = "auto") -> dict:
+        if not self.forecaster:
+            raise WeatherUnavailable("Weather is not enabled.")
+        return self.forecaster.weather.current(latitude, longitude, timezone_name)
+
     def comment_on_outlook(self, user_id: str, speak: bool = False,
                            latitude: Optional[float] = None, longitude: Optional[float] = None,
                            timezone_name: Optional[str] = None) -> CompanionResponse:
@@ -87,6 +100,7 @@ class MikuCompanion:
             if outlook["status"] == "ready"
             else f"Forecast status: {outlook.get('message', 'unavailable')}\n{ctx.history_summary()}"
         )
+        facts = self.persona.add_local_time(facts, timezone_name)
         reply = self.llm.personal(
             self.persona.speech_system(ctx),
             self.persona.analysis_prompt(facts),
@@ -111,12 +125,13 @@ class MikuCompanion:
         self.warehouse.refresh()
         return self.warehouse.weather_analysis(user_id)
 
-    def ask(self, user_id: str, question: str, speak: bool = False) -> CompanionResponse:
+    def ask(self, user_id: str, question: str, speak: bool = False,
+            timezone_name: Optional[str] = None) -> CompanionResponse:
         """Answer a question with the user's account history available as grounded context."""
         ctx = self.repository.get(user_id)
         reply = self.llm.personal(
             self.persona.speech_system(ctx, conversational=True),
-            self.persona.question_prompt(question, None),
+            self.persona.question_prompt(question, None, timezone_name=timezone_name),
             temperature=0.8,
             json_mode=True,
         )
