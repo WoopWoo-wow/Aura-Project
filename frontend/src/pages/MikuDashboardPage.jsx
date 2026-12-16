@@ -257,7 +257,9 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     <div className="page app-page">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-symbol" aria-hidden="true">✦</span>
+          <span className="brand-symbol">
+            <MoodAvatar mood="neutral" className="brand-avatar" />
+          </span>
           <div>
             <h1>AURA</h1>
             <p>sleep, in better balance</p>
@@ -287,6 +289,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                 className={'side-nav-item' + (tab === t.id ? ' side-nav-active' : '')}
                 aria-current={tab === t.id ? 'page' : undefined}
                 onClick={() => {
+                  setMikuChatOpen(false)
                   setTab(t.id)
                   if (t.id === 'focus') setFocusVisited(true)
                 }}
@@ -321,7 +324,10 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                 <button
                   type="button"
                   className="analysis-toggle"
-                  onClick={() => setShowAnalysis((shown) => !shown)}
+                  onClick={() => {
+                    if (showAnalysis) setMikuChatOpen(false)
+                    setShowAnalysis((shown) => !shown)
+                  }}
                   aria-expanded={showAnalysis}
                 >
                   {showAnalysis ? 'Hide today’s analysis' : 'Show today’s analysis'}
@@ -337,7 +343,125 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                       message={message}
                       points={dash?.affection_points}
                       thinking={mikuState.status === 'thinking'}
-                    />
+                      chatOpen={mikuChatOpen}
+                      onOpenChat={() => setMikuChatOpen(true)}
+                    >
+                      {mikuChatOpen && (
+                        <aside
+                          id="miku-chat-panel"
+                          className="miku-chat"
+                          role="dialog"
+                          aria-label="Ask Miku"
+                        >
+                          <div className="miku-chat-head">
+                            <div className="miku-chat-person">
+                              <span className="miku-chat-avatar">
+                                <MoodAvatar mood={dash?.current_mood_state} />
+                              </span>
+                              <div>
+                                <strong>Miku</strong>
+                                <span>
+                                  <i
+                                    aria-hidden="true"
+                                    className={mikuStatus.available ? 'miku-status-online' : 'miku-status-offline'}
+                                  />
+                                  {mikuStatus.loading
+                                    ? 'Checking'
+                                    : mikuStatus.available
+                                      ? mikuStatus.provider === 'gemini'
+                                        ? 'Gemini Flash Lite'
+                                        : 'Ollama'
+                                      : 'AI unavailable'}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="miku-chat-head-actions">
+                              <label className="miku-voice-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={voice.enabled}
+                                  onChange={voice.toggle}
+                                  aria-label="Enable Miku voice"
+                                />
+                                <span>{voice.enabled ? 'Voice on' : 'Voice off'}</span>
+                              </label>
+                              {mikuState.status === 'thinking' && (
+                                <span className="miku-header-spinner" aria-label="Miku is thinking">
+                                  <span className="miku-spinner" aria-hidden="true" />
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="miku-chat-minimize"
+                                onClick={() => setMikuChatOpen(false)}
+                                aria-label="Close Miku chat"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="miku-chat-body">
+                            <p className="miku-chat-label">Ask Miku about your day</p>
+                            {answer ? (
+                              <div className="miku-chat-message">
+                                <span>You asked</span>
+                                <p className="miku-chat-question">{answer.question}</p>
+                                <p>{answer.say}</p>
+                              </div>
+                            ) : mikuState.status === 'thinking' ? (
+                              <div className="miku-chat-message miku-chat-thinking" role="status" aria-live="polite">
+                                <span className="miku-spinner" aria-hidden="true" />
+                                Miku is thinking...
+                              </div>
+                            ) : mikuState.status === 'error' ? (
+                              <div className="miku-chat-message miku-chat-error">{mikuState.error}</div>
+                            ) : (
+                              <div className="miku-chat-message">
+                                Hi {profile?.nickname || profile?.display_name || user.username}. How did today feel?
+                              </div>
+                            )}
+                            {(answer
+                              ? answer.voiceUnavailable
+                              : mikuState.data?.providers?.voice === 'unavailable') && (
+                              <p className="miku-voice-notice" role="status">
+                                Miku's voice service is unavailable right now. Her text reply is still available.
+                              </p>
+                            )}
+                            {mikuStatus.voiceConfigured === false && (
+                              <p className="miku-voice-notice" role="status">
+                                Miku's voice is not configured on this server.
+                              </p>
+                            )}
+                            {mikuState.audio && voice.enabled && (
+                              <button
+                                type="button"
+                                className="secondary miku-chat-replay"
+                                onClick={() => {
+                                  if (voice.speaking) voice.stop()
+                                  else voice.play(mikuState.audio.b64, mikuState.audio.mime)
+                                }}
+                              >
+                                {voice.speaking ? 'Stop voice' : voice.blocked ? 'Tap to hear Miku' : 'Replay voice'}
+                              </button>
+                            )}
+                          </div>
+
+                          <form className="miku-chat-form" onSubmit={submitMikuQuestion}>
+                            <input
+                              value={mikuQuestion}
+                              onChange={(event) => setMikuQuestion(event.target.value)}
+                              placeholder="Ask Miku a question..."
+                              maxLength={300}
+                              disabled={asking}
+                            />
+                            <button type="submit" disabled={asking || !mikuQuestion.trim()} aria-label="Send question">
+                              ↑
+                            </button>
+                          </form>
+                        </aside>
+                      )}
+                    </AuraCard>
                     <RiskCard result={result} />
                     <HistoryChart history={dash?.history} />
                   </aside>
@@ -403,142 +527,6 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       )}
         </main>
       </div>
-
-      {mikuChatOpen ? (
-        <aside className="miku-chat" aria-label="Ask Miku">
-          <div className="miku-chat-head">
-            <div className="miku-chat-person">
-              <span className="miku-chat-avatar">
-                <MoodAvatar mood={dash?.current_mood_state} />
-              </span>
-              <div>
-                <strong>Miku</strong>
-                <span>
-                  <i
-                    aria-hidden="true"
-                    className={mikuStatus.available ? 'miku-status-online' : 'miku-status-offline'}
-                  />
-                  {mikuStatus.loading
-                    ? 'Checking'
-                    : mikuStatus.available
-                      ? mikuStatus.provider === 'gemini'
-                        ? 'Gemini Flash Lite'
-                        : 'Ollama'
-                      : 'AI unavailable'}
-                </span>
-              </div>
-            </div>
-            <div className="miku-chat-head-actions">
-              <label className="miku-voice-toggle">
-                <input
-                  type="checkbox"
-                  checked={voice.enabled}
-                  onChange={voice.toggle}
-                  aria-label="Enable Miku voice"
-                />
-                <span>{voice.enabled ? 'Voice on' : 'Voice off'}</span>
-              </label>
-              {mikuState.status === 'thinking' && (
-                <span className="miku-header-spinner" aria-label="Miku is thinking">
-                  <span className="miku-spinner" aria-hidden="true" />
-                </span>
-              )}
-              <button
-                type="button"
-                className="miku-chat-minimize"
-                onClick={() => setMikuChatOpen(false)}
-                aria-label="Minimize Miku chat"
-              >
-                −
-              </button>
-            </div>
-          </div>
-
-          <div className="miku-chat-body">
-            <p className="miku-chat-label">Ask Miku about your day</p>
-            {answer ? (
-              <div className="miku-chat-message">
-                <span>You asked</span>
-                <p className="miku-chat-question">{answer.question}</p>
-                <p>{answer.say}</p>
-              </div>
-            ) : mikuState.status === 'thinking' ? (
-              <div className="miku-chat-message miku-chat-thinking" role="status" aria-live="polite">
-                <span className="miku-spinner" aria-hidden="true" />
-                Miku is thinking...
-              </div>
-            ) : mikuState.status === 'error' ? (
-              <div className="miku-chat-message miku-chat-error">{mikuState.error}</div>
-            ) : (
-              <div className="miku-chat-message">
-                Hi {profile?.nickname || profile?.display_name || user.username}. How did today feel?
-              </div>
-            )}
-            {(answer
-              ? answer.voiceUnavailable
-              : mikuState.data?.providers?.voice === 'unavailable') && (
-              <p className="miku-voice-notice" role="status">
-                Miku's voice service is unavailable right now. Her text reply is still available.
-              </p>
-            )}
-            {mikuStatus.voiceConfigured === false && (
-              <p className="miku-voice-notice" role="status">
-                Miku's voice is not configured on this server.
-              </p>
-            )}
-            {mikuState.audio && voice.enabled && (
-              <button
-                type="button"
-                className="secondary miku-chat-replay"
-                onClick={() => {
-                  if (voice.speaking) voice.stop()
-                  else voice.play(mikuState.audio.b64, mikuState.audio.mime)
-                }}
-              >
-                {voice.speaking ? 'Stop voice' : voice.blocked ? 'Tap to hear Miku' : 'Replay voice'}
-              </button>
-            )}
-          </div>
-
-          <form className="miku-chat-form" onSubmit={submitMikuQuestion}>
-            <input
-              value={mikuQuestion}
-              onChange={(event) => setMikuQuestion(event.target.value)}
-              placeholder="Ask Miku a question..."
-              maxLength={300}
-              disabled={asking}
-            />
-            <button type="submit" disabled={asking || !mikuQuestion.trim()} aria-label="Send question">
-              ↑
-            </button>
-          </form>
-        </aside>
-      ) : (
-        <aside className="miku-chat-minimized" aria-label="Open Miku chat">
-          <span className="miku-chat-avatar miku-chat-minimized-avatar">
-            <MoodAvatar mood={dash?.current_mood_state} />
-          </span>
-          <button
-            type="button"
-            className="miku-chat-reopen"
-            onClick={() => setMikuChatOpen(true)}
-            aria-label="Open Miku chat"
-          >
-            {mikuState.status === 'thinking' ? (
-              <>
-                <span className="miku-spinner" aria-hidden="true" />
-                <span>Thinking</span>
-              </>
-            ) : (
-              <>
-                <span aria-hidden="true">✦</span>
-                <span>Chat</span>
-              </>
-            )}
-          </button>
-        </aside>
-      )}
-
     </div>
   )
 }

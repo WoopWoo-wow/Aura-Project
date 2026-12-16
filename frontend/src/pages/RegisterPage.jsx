@@ -83,7 +83,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
       <div className="auth-wrap">
         <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
         <form className="card auth-card" onSubmit={handleVerify}>
-          <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
+          <div className="auth-miku"><MoodAvatar mood="neutral" /></div>
           <h1>Check your email</h1>
           <p className="muted">
             Enter the latest 6-digit code sent to {form.email}. Codes expire after 10 minutes.
@@ -126,7 +126,7 @@ export default function RegisterPage({ theme, onToggleTheme }) {
     <div className="auth-wrap">
       <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
       <form className="card auth-card" onSubmit={handleSubmit}>
-        <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
+        <div className="auth-miku"><MoodAvatar mood="neutral" /></div>
         <h1>New here?</h1>
         <p className="muted">Tell me the basics so I can track your terrible sleep.</p>
 

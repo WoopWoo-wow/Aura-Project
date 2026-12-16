@@ -32,7 +32,7 @@ export default function LoginPage({ theme, onToggleTheme }) {
     <div className="auth-wrap">
       <ThemeToggle theme={theme} onToggle={onToggleTheme} iconOnly />
       <form className="card auth-card" onSubmit={handleSubmit}>
-        <div className="auth-miku"><MoodAvatar mood="annoyed" /></div>
+        <div className="auth-miku"><MoodAvatar mood="neutral" /></div>
         <h1>AURA</h1>
         <p className="muted">Log in already. I am not waiting for you!</p>
 

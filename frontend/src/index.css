@@ -184,6 +184,7 @@ h1, h2, h3 { letter-spacing: -0.035em; }
   display: grid;
   width: 42px;
   height: 42px;
+  overflow: hidden;
   place-items: center;
   border: 1px solid rgba(196, 242, 119, 0.24);
   border-radius: 15px;
@@ -191,6 +192,7 @@ h1, h2, h3 { letter-spacing: -0.035em; }
   color: var(--lime);
   font-size: 24px;
 }
+.brand-avatar { width: 100%; height: 100%; }
 .brand h1 { margin: 0; color: var(--text); font-size: 19px; letter-spacing: 0.14em; }
 .brand p { margin: 3px 0 0; color: var(--muted); font-size: 11px; letter-spacing: 0.04em; }
 .topbar-right { display: flex; align-items: center; gap: 18px; }
@@ -319,6 +321,7 @@ h1, h2, h3 { letter-spacing: -0.035em; }
 .card h3 { margin-bottom: 12px; font-size: 15px; font-weight: 650; letter-spacing: -0.015em; }
 .card p:last-child { margin-bottom: 0; }
 .aura-card { position: relative; }
+.aura-card { overflow: visible; }
 .aura-card::after {
   position: absolute;
   top: -54px;
@@ -553,6 +556,24 @@ a:hover { color: #ddffad; }
   background: linear-gradient(145deg, rgba(183, 160, 255, 0.12), rgba(255, 131, 183, 0.07));
 }
 .aura-mood-details { min-width: 0; }
+.aura-mood-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.aura-mood-title h2 { margin: 0 0 8px; }
+.aura-chat-trigger {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+}
 .aura-face {
   display: grid;
   width: 210px;
@@ -720,16 +741,7 @@ tbody tr:last-child td { border-bottom: 0; }
     bottom: 78px;
   }
   .feature-launcher { width: 52px; height: 52px; border-radius: 16px; }
-  .miku-chat {
-    top: auto;
-    right: 14px;
-    bottom: 78px;
-    width: calc(100vw - 28px);
-  }
-  .miku-chat-minimized {
-    right: 14px;
-    bottom: 78px;
-  }
+  .miku-chat { top: 8px; right: 8px; width: min(340px, calc(100vw - 46px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -745,7 +757,7 @@ tbody tr:last-child td { border-bottom: 0; }
   --text: #28251f;
   --muted: #71695d;
   --lime: #f5c943;
-  --pink: #f05e49;
+  --pink: #f4513f;
   --lilac: #79644d;
   --cyan: #3e7974;
   --danger: #bd493b;
@@ -810,6 +822,12 @@ body { transition: background 320ms ease, color 260ms ease; }
 :root[data-theme='light'] .tabs .tab { color: var(--muted); }
 :root[data-theme='light'] .tabs .tab:hover { background: rgba(43, 38, 31, 0.06); color: var(--text); }
 :root[data-theme='light'] .tabs .tab-active { background: var(--lime); color: #28251f; }
+:root[data-theme='light'] .side-nav-active {
+  border-color: #28251f;
+  background: var(--pink);
+  color: #fffaf0;
+  box-shadow: 0 3px 0 #28251f;
+}
 
 :root[data-theme='light'] label { color: #534c41; }
 :root[data-theme='light'] input,
@@ -837,6 +855,12 @@ body { transition: background 320ms ease, color 260ms ease; }
   box-shadow: 0 2px 0 rgba(43, 38, 31, 0.18);
 }
 :root[data-theme='light'] button.secondary:hover { border-color: var(--pink); background: #fffaf0; }
+:root[data-theme='light'] .aura-chat-trigger {
+  border-color: #28251f;
+  background: var(--pink);
+  color: #fffaf0;
+  box-shadow: 0 3px 0 #28251f;
+}
 :root[data-theme='light'] .theme-toggle {
   border-color: rgba(43, 38, 31, 0.35);
   background: var(--surface-raised);
@@ -869,9 +893,7 @@ body { transition: background 320ms ease, color 260ms ease; }
 :root[data-theme='light'] .miku-thought { color: #765a88; }
 :root[data-theme='light'] .miku-h { color: #3e7974; }
 :root[data-theme='light'] .miku-badge { color: #3e7974; }
-:root[data-theme='light'] .miku-chat,
-:root[data-theme='light'] .miku-chat-minimized,
-:root[data-theme='light'] .miku-chat-reopen {
+:root[data-theme='light'] .miku-chat {
   border-color: rgba(43, 38, 31, 0.22);
   background: rgba(255, 250, 240, 0.96);
   box-shadow: 4px 4px 0 rgba(43, 38, 31, 0.12);
@@ -915,11 +937,14 @@ body { transition: background 320ms ease, color 260ms ease; }
 .auth-wrap > .theme-toggle { position: fixed; top: 20px; right: 20px; z-index: 5; }
 
 .miku-chat {
-  position: fixed;
+  position: absolute;
   z-index: 18;
-  top: 92px;
-  right: 24px;
+  top: 12px;
+  right: 12px;
   width: min(340px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid rgba(233, 225, 255, 0.14);
   border-radius: 18px;
@@ -1119,44 +1144,6 @@ button.miku-chat-minimize {
   font-size: 10px;
 }
 
-.miku-chat-reopen {
-  display: flex;
-  width: auto;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
-  padding: 9px 12px;
-  border: 1px solid rgba(196, 242, 119, 0.28);
-  border-radius: 12px;
-  background: var(--surface-raised);
-  color: var(--lime);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
-  font-size: 11px;
-}
-
-.miku-chat-minimized {
-  position: fixed;
-  z-index: 18;
-  top: 92px;
-  right: 24px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid rgba(233, 225, 255, 0.14);
-  border-radius: 16px;
-  background: rgba(23, 20, 33, 0.96);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(18px);
-}
-
-.miku-chat-minimized-avatar {
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
-  border-radius: 10px;
-}
-
 .miku-spinner {
   width: 14px;
   height: 14px;
@@ -1167,12 +1154,6 @@ button.miku-chat-minimize {
   border-top-color: var(--lime);
   border-radius: 50%;
   animation: miku-spin 0.8s linear infinite;
-}
-
-.miku-chat-reopen .miku-spinner {
-  width: 12px;
-  height: 12px;
-  margin: 0;
 }
 
 .miku-thinking-status {
