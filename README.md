@@ -39,6 +39,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 6. `db/08_productivity_features.sql` (also apply to existing databases)
 7. `db/09_profile_customization.sql` (also apply to existing databases)
 8. `db/10_companion_actions.sql` (also apply to existing databases)
+9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -48,14 +49,17 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and set `DATABASE_URL` and a strong `JWT_SECRET`. Add optional AI
-settings from `.env.ai.example` as needed:
+Edit `backend/.env` and set `DATABASE_URL` and a strong `JWT_SECRET`. Add Cloudinary
+credentials for profile picture uploads and optional AI settings from `.env.ai.example`:
 
 ```dotenv
 DATABASE_URL=your_neon_connection_string
 JWT_SECRET=a-long-random-secret
 SMTP_USER=your-verification-email
 SMTP_APP_PASSWORD=your-email-provider-app-password
+CLOUDINARY_CLOUD_NAME=your-cloud-name
+CLOUDINARY_API_KEY=your-cloudinary-api-key
+CLOUDINARY_API_SECRET=your-cloudinary-api-secret
 ```
 
 Keep the `.env` file private; do not commit real credentials. It can also contain optional

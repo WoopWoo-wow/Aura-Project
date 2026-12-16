@@ -14,6 +14,9 @@ from typing import Literal, Optional
 from uuid import UUID, uuid4
 
 import bcrypt
+import cloudinary
+import cloudinary.exceptions
+import cloudinary.uploader
 import httpx
 import joblib
 import jwt
@@ -216,7 +219,6 @@ class UserSettingsIn(BaseModel):
 class ProfileUpdateIn(BaseModel):
     display_name: str = Field(min_length=1, max_length=40)
     nickname: Optional[str] = Field(default=None, max_length=30)
-    profile_picture: Optional[str] = Field(default=None, max_length=550_000)
     location: Optional[str] = Field(default=None, max_length=80)
 
     @field_validator("display_name")
@@ -234,23 +236,32 @@ class ProfileUpdateIn(BaseModel):
             return None
         return value.strip() or None
 
-    @field_validator("profile_picture")
+class ProfilePictureIn(BaseModel):
+    image: str = Field(max_length=550_000)
+
+    @field_validator("image")
     @classmethod
-    def validate_profile_picture(cls, value):
-        if value is not None:
-            prefix, separator, encoded = value.partition(",")
-            if separator != "," or prefix not in (
-                "data:image/png;base64",
-                "data:image/jpeg;base64",
-                "data:image/webp;base64",
-            ):
-                raise ValueError("Profile picture must be a PNG, JPEG, or WebP image.")
-            try:
-                image = base64.b64decode(encoded, validate=True)
-            except (ValueError, binascii.Error) as exc:
-                raise ValueError("Profile picture must contain valid image data.") from exc
-            if not image or len(image) > 400 * 1024:
-                raise ValueError("Profile pictures must be 400 KB or smaller.")
+    def validate_image(cls, value):
+        prefix, separator, encoded = value.partition(",")
+        allowed_types = {
+            "data:image/png;base64": (b"\x89PNG\r\n\x1a\n",),
+            "data:image/jpeg;base64": (b"\xff\xd8\xff",),
+            "data:image/webp;base64": (b"RIFF",),
+        }
+        if separator != "," or prefix not in allowed_types:
+            raise ValueError("Profile picture must be a PNG, JPEG, or WebP image.")
+        try:
+            image = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("Profile picture must contain valid image data.") from exc
+        if not image or len(image) > 400 * 1024:
+            raise ValueError("Profile pictures must be 400 KB or smaller.")
+        signature = allowed_types[prefix][0]
+        if not image.startswith(signature) or (
+            prefix == "data:image/webp;base64"
+            and (len(image) < 12 or image[8:12] != b"WEBP")
+        ):
+            raise ValueError("Profile picture data does not match its image type.")
         return value
 
 
@@ -450,6 +461,38 @@ def readiness():
     return {"status": "ready"}
 
 
+def configure_cloudinary():
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    api_key = os.getenv("CLOUDINARY_API_KEY")
+    api_secret = os.getenv("CLOUDINARY_API_SECRET")
+    if not all((cloud_name, api_key, api_secret)):
+        raise HTTPException(503, "Profile picture storage is not configured.")
+    cloudinary.config(
+        cloud_name=cloud_name,
+        api_key=api_key,
+        api_secret=api_secret,
+        secure=True,
+    )
+
+
+def destroy_cloudinary_asset(public_id: str) -> None:
+    try:
+        configure_cloudinary()
+        result = cloudinary.uploader.destroy(
+            public_id,
+            invalidate=True,
+            resource_type="image",
+        )
+        if result.get("result") not in ("ok", "not found"):
+            logger.warning(
+                "cloudinary_asset_cleanup_incomplete public_id=%s result=%s",
+                public_id,
+                result.get("result"),
+            )
+    except (HTTPException, cloudinary.exceptions.Error):
+        logger.exception("cloudinary_asset_cleanup_failed public_id=%s", public_id)
+
+
 @app.get("/api/me")
 def me(user_id: str = Depends(get_current_user)):
     with db() as conn:
@@ -491,16 +534,91 @@ def update_profile(body: ProfileUpdateIn, user_id: str = Depends(get_current_use
     with db() as conn:
         user = conn.execute(
             """update users
-               set display_name = %s, nickname = %s, profile_picture = %s, location = %s
+               set display_name = %s, nickname = %s, location = %s
                where user_id = %s
                returning username, display_name, nickname, profile_picture, location,
                          target_sleep_hours, worst_habit, daily_study_limit_hours,
                          reminders_enabled, reminder_time, affection_points, current_mood_state""",
-            (body.display_name, body.nickname, body.profile_picture, body.location, user_id),
+            (body.display_name, body.nickname, body.location, user_id),
         ).fetchone()
     if not user:
         raise HTTPException(404, "User not found.")
     return user
+
+
+@app.put("/api/me/profile-picture")
+def update_profile_picture(body: ProfilePictureIn, user_id: str = Depends(get_current_user)):
+    configure_cloudinary()
+    try:
+        uploaded = cloudinary.uploader.upload(
+            body.image,
+            folder="aura/profile-pictures",
+            public_id=uuid4().hex,
+            overwrite=False,
+            resource_type="image",
+            transformation=[{"width": 512, "height": 512, "crop": "limit"}],
+        )
+    except cloudinary.exceptions.Error as exc:
+        logger.exception("cloudinary_profile_picture_upload_failed user_id=%s", user_id)
+        raise HTTPException(502, "Could not upload the profile picture.") from exc
+
+    picture_url = uploaded.get("secure_url")
+    public_id = uploaded.get("public_id")
+    if not picture_url or not picture_url.startswith("https://") or not public_id:
+        if public_id:
+            destroy_cloudinary_asset(public_id)
+        raise HTTPException(502, "Cloudinary returned an invalid profile picture.")
+
+    try:
+        with db() as conn:
+            existing = conn.execute(
+                "select profile_picture_public_id from users where user_id = %s",
+                (user_id,),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """update users set profile_picture = %s, profile_picture_public_id = %s
+                       where user_id = %s""",
+                    (picture_url, public_id, user_id),
+                )
+                conn.commit()
+    except psycopg.Error as exc:
+        destroy_cloudinary_asset(public_id)
+        logger.exception("profile_picture_database_update_failed user_id=%s", user_id)
+        raise HTTPException(503, "Could not save the profile picture.") from exc
+
+    if not existing:
+        destroy_cloudinary_asset(public_id)
+        raise HTTPException(404, "User not found.")
+    previous_public_id = existing["profile_picture_public_id"]
+    if previous_public_id and previous_public_id != public_id:
+        destroy_cloudinary_asset(previous_public_id)
+    return {"profile_picture": picture_url}
+
+
+@app.delete("/api/me/profile-picture")
+def delete_profile_picture(user_id: str = Depends(get_current_user)):
+    try:
+        with db() as conn:
+            user = conn.execute(
+                "select profile_picture_public_id from users where user_id = %s",
+                (user_id,),
+            ).fetchone()
+            if user:
+                conn.execute(
+                    """update users set profile_picture = null, profile_picture_public_id = null
+                       where user_id = %s""",
+                    (user_id,),
+                )
+            conn.commit()
+    except psycopg.Error as exc:
+        logger.exception("profile_picture_database_delete_failed user_id=%s", user_id)
+        raise HTTPException(503, "Could not remove the profile picture.") from exc
+    if not user:
+        raise HTTPException(404, "User not found.")
+    if user["profile_picture_public_id"]:
+        destroy_cloudinary_asset(user["profile_picture_public_id"])
+    return {"profile_picture": None}
 
 
 @app.post("/api/history/reset")
@@ -539,7 +657,8 @@ def reset_history(body: ResetHistoryIn, user_id: str = Depends(get_current_user)
 def delete_me(body: DeleteAccountIn, user_id: str = Depends(get_current_user)):
     with db() as conn:
         user = conn.execute(
-            "select password_hash from users where user_id = %s", (user_id,)
+            "select password_hash, profile_picture_public_id from users where user_id = %s",
+            (user_id,),
         ).fetchone()
         if not user:
             raise HTTPException(404, "User not found.")
@@ -557,6 +676,8 @@ def delete_me(body: DeleteAccountIn, user_id: str = Depends(get_current_user)):
             )
         conn.execute("delete from users where user_id = %s", (user_id,))
         conn.commit()
+    if user["profile_picture_public_id"]:
+        destroy_cloudinary_asset(user["profile_picture_public_id"])
     return {"status": "deleted"}
 
 

@@ -47,6 +47,7 @@ Set these as backend-host environment variables, never as frontend variables:
 | `GEMINI_MODEL` | For example, `gemini-flash-lite-latest` |
 | `SMTP_USER`, `SMTP_APP_PASSWORD` | Required for verification email |
 | `FISH_API_KEY`, `FISH_VOICE_ID` | Optional voice service |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Required for profile picture uploads; keep these on the backend |
 
 Gemini mode can fall back to Ollama running locally on the backend host. If that host does not
 run Ollama, a provider failure may mean Miku cannot answer. Verify `/api/miku/status` after

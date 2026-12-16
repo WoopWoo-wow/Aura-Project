@@ -73,6 +73,8 @@ export const api = {
   me: () => request('/api/me'),
   updateSettings: (body) => request('/api/me', { method: 'PATCH', body }),
   updateProfile: (body) => request('/api/me/profile', { method: 'PATCH', body }),
+  updateProfilePicture: (body) => request('/api/me/profile-picture', { method: 'PUT', body }),
+  deleteProfilePicture: () => request('/api/me/profile-picture', { method: 'DELETE' }),
   resetHistory: (body) => request('/api/history/reset', { method: 'POST', body }),
   deleteAccount: (body) => request('/api/me', { method: 'DELETE', body }),
   // daily use

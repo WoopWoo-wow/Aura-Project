@@ -202,6 +202,18 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     return updatedProfile
   }
 
+  async function uploadProfilePicture(image) {
+    const updated = await api.updateProfilePicture({ image })
+    setProfile((current) => ({ ...current, profile_picture: updated.profile_picture }))
+    return updated.profile_picture
+  }
+
+  async function removeProfilePicture() {
+    const updated = await api.deleteProfilePicture()
+    setProfile((current) => ({ ...current, profile_picture: updated.profile_picture }))
+    return updated.profile_picture
+  }
+
   async function resetHistory(credentials) {
     await api.resetHistory(credentials)
     setResult(null)
@@ -345,6 +357,8 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                 user={profile || user}
                 onSave={savePreferences}
                 onSaveProfile={saveProfile}
+                onUploadProfilePicture={uploadProfilePicture}
+                onRemoveProfilePicture={removeProfilePicture}
                 onResetHistory={resetHistory}
                 onDelete={deleteAccount}
               />
@@ -369,6 +383,8 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
           user={profile || user}
           onSave={savePreferences}
           onSaveProfile={saveProfile}
+          onUploadProfilePicture={uploadProfilePicture}
+          onRemoveProfilePicture={removeProfilePicture}
           onResetHistory={resetHistory}
           onDelete={deleteAccount}
         />

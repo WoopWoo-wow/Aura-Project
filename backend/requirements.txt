@@ -8,5 +8,6 @@ numpy
 scikit-learn==1.9.1
 joblib
 httpx
+cloudinary
 bcrypt
 PyJWT

@@ -31,21 +31,82 @@ def test_num_keeps_none():
     assert num(None) is None
 
 
-def test_profile_update_trims_optional_text_and_rejects_non_raster_images():
+def test_profile_update_trims_optional_text():
     profile = main.ProfileUpdateIn(
         display_name="  Alex  ",
         nickname="  Lex  ",
         location="  Cebu City ",
-        profile_picture="data:image/png;base64,YXZhdGFy",
     )
     assert profile.display_name == "Alex"
     assert profile.nickname == "Lex"
     assert profile.location == "Cebu City"
 
     with pytest.raises(ValidationError):
-        main.ProfileUpdateIn(display_name="Alex", profile_picture="data:image/svg+xml;base64,PHN2Zz4=")
+        main.ProfilePictureIn(image="data:image/svg+xml;base64,PHN2Zz4=")
     with pytest.raises(ValidationError):
-        main.ProfileUpdateIn(display_name="Alex", profile_picture="data:image/png;base64,not-base64")
+        main.ProfilePictureIn(image="data:image/png;base64,not-base64")
+    with pytest.raises(ValidationError):
+        main.ProfilePictureIn(image="data:image/png;base64,YXZhdGFy")
+
+
+def test_profile_picture_upload_saves_secure_url_and_replaces_old_asset(monkeypatch):
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, query, _params):
+            if query.startswith("select profile_picture_public_id"):
+                return FakeResult({"profile_picture_public_id": "old-asset"})
+            return FakeResult(None)
+
+        def commit(self):
+            pass
+
+    class FakeResult:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    destroyed = []
+    monkeypatch.setattr(main, "configure_cloudinary", lambda: None)
+    monkeypatch.setattr(main, "db", FakeConnection)
+    monkeypatch.setattr(
+        main.cloudinary.uploader,
+        "upload",
+        lambda *_args, **_kwargs: {
+            "secure_url": "https://res.cloudinary.com/demo/image/upload/new.png",
+            "public_id": "new-asset",
+        },
+    )
+    monkeypatch.setattr(
+        main.cloudinary.uploader,
+        "destroy",
+        lambda public_id, **_kwargs: destroyed.append(public_id) or {"result": "ok"},
+    )
+    main.app.dependency_overrides[main.get_current_user] = lambda: "user-id"
+    try:
+        response = TestClient(main.app).put(
+            "/api/me/profile-picture",
+            json={
+                "image": (
+                    "data:image/png;base64,"
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII="
+                )
+            },
+        )
+    finally:
+        main.app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "profile_picture": "https://res.cloudinary.com/demo/image/upload/new.png"
+    }
+    assert destroyed == ["old-asset"]
 
 
 def test_bedtime_no_debt_no_heat():
@@ -363,7 +424,7 @@ def test_delete_me_removes_warehouse_facts_before_deleting_user(monkeypatch):
         def execute(self, query, params=()):
             self.queries.append(query.lower())
             if "select password_hash" in query.lower():
-                return Result({"password_hash": password_hash})
+                return Result({"password_hash": password_hash, "profile_picture_public_id": None})
             if "to_regclass" in query.lower():
                 return Result({"present": True})
             return Result(None)
@@ -410,7 +471,7 @@ def test_profile_update_saves_fields_for_authenticated_user(monkeypatch):
 
         def execute(self, query, params):
             assert "set display_name = %s, nickname = %s" in query
-            assert params == ("Alex", "Lex", None, "Cebu City", "user-1")
+            assert params == ("Alex", "Lex", "Cebu City", "user-1")
             return Result()
 
     monkeypatch.setattr(main, "db", lambda: Connection())
@@ -420,7 +481,6 @@ def test_profile_update_saves_fields_for_authenticated_user(monkeypatch):
         json={
             "display_name": "Alex",
             "nickname": "Lex",
-            "profile_picture": None,
             "location": "Cebu City",
         },
     )

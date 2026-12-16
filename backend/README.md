@@ -44,6 +44,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 6. `db/08_productivity_features.sql` (also apply to existing databases)
 7. `db/09_profile_customization.sql` (also apply to existing databases)
 8. `db/10_companion_actions.sql` (also apply to existing databases)
+9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -54,18 +55,26 @@ Copy-Item .env.example .env
 ```
 
 Edit `backend/.env` and set `DATABASE_URL`, a strong `JWT_SECRET`, and SMTP credentials for
-verification emails. Add AI settings from `.env.ai.example` as needed:
+verification emails. Add Cloudinary credentials for profile picture uploads and AI settings
+from `.env.ai.example` as needed:
 
 ```dotenv
 DATABASE_URL=your_neon_connection_string
 JWT_SECRET=a-long-random-secret
 SMTP_USER=your-verification-email
 SMTP_APP_PASSWORD=your-email-provider-app-password
+CLOUDINARY_CLOUD_NAME=your-cloud-name
+CLOUDINARY_API_KEY=your-cloudinary-api-key
+CLOUDINARY_API_SECRET=your-cloudinary-api-secret
 ```
 
 Keep the `.env` file private; do not commit real credentials. It can also contain optional
 settings for Ollama, Gemini, Fish Audio, and the frontend origin. If you already have a
 `.env`, update it rather than replacing it.
+Existing Base64 profile pictures are preserved until the user next saves their profile; that
+save uploads the picture to Cloudinary and replaces the database value with its secure URL.
+New selections are uploaded immediately. The Cloudinary API secret must never be exposed to
+the frontend.
 
 The backend needs `burnout_model.pkl` beside `main.py`. If it is not there, train or copy the
 model before starting the API. From `backend/`, for example:

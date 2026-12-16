@@ -10,7 +10,16 @@ function initials(name) {
     .toUpperCase()
 }
 
-export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHistory, onDelete, section = 'all' }) {
+export default function SettingsPanel({
+  user,
+  onSave,
+  onSaveProfile,
+  onUploadProfilePicture,
+  onRemoveProfilePicture,
+  onResetHistory,
+  onDelete,
+  section = 'all',
+}) {
   const [studyLimit, setStudyLimit] = useState(user.daily_study_limit_hours ?? 6)
   const [remindersEnabled, setRemindersEnabled] = useState(Boolean(user.reminders_enabled))
   const [reminderTime, setReminderTime] = useState((user.reminder_time || '20:00').slice(0, 5))
@@ -51,11 +60,14 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
     setError('')
     setMessage('')
     try {
+      if (profilePicture?.startsWith('data:image/')) {
+        const uploadedPicture = await onUploadProfilePicture(profilePicture)
+        setProfilePicture(uploadedPicture)
+      }
       const updated = await onSaveProfile({
         display_name: displayName,
         nickname: nickname || null,
         location: location || null,
-        profile_picture: profilePicture,
       })
       setDisplayName(updated.display_name || '')
       setNickname(updated.nickname || '')
@@ -81,6 +93,9 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
       setError('Profile pictures must be 400 KB or smaller.')
       return
     }
+    setBusy(true)
+    setError('')
+    setMessage('')
     try {
       const picture = await new Promise((resolve, reject) => {
         const reader = new FileReader()
@@ -88,11 +103,27 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
         reader.onerror = () => reject(new Error('Could not read that image.'))
         reader.readAsDataURL(file)
       })
-      setProfilePicture(picture)
-      setError('')
-      setMessage('')
+      setProfilePicture(await onUploadProfilePicture(picture))
+      setMessage('Your profile picture has been uploaded.')
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removePicture() {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await onRemoveProfilePicture()
+      setProfilePicture(null)
+      setMessage('Your profile picture has been removed.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -195,10 +226,10 @@ export default function SettingsPanel({ user, onSave, onSaveProfile, onResetHist
             <div className="row-between profile-picture-actions">
               <label className="secondary file-button">
                 Choose picture
-                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={changePicture} />
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={changePicture} disabled={busy} />
               </label>
               {profilePicture && (
-                <button type="button" className="secondary" onClick={() => setProfilePicture(null)}>
+                <button type="button" className="secondary" onClick={removePicture} disabled={busy}>
                   Remove picture
                 </button>
               )}

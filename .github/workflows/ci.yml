@@ -55,7 +55,8 @@ jobs:
             db/07_email_verification.sql \
             db/08_productivity_features.sql \
             db/09_profile_customization.sql \
-            db/10_companion_actions.sql; do
+            db/10_companion_actions.sql \
+            db/11_profile_picture_cloudinary.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Seed synthetic test account
