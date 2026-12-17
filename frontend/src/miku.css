@@ -5,8 +5,8 @@
 .miku-toggle { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--muted); }
 .miku-toggle input { width: auto; margin: 0; }
 .miku-thought { margin: 10px 0; color: var(--lilac); font-style: italic; }
-.miku-h { margin: 16px 0 8px; color: var(--cyan); font-size: 12px; }
-.miku-recs { margin: 0; padding-left: 18px; color: #ddd7e8; font-size: 12px; line-height: 1.7; }
+.miku-h { margin: 16px 0 8px; color: var(--cyan); font-size: 14px; }
+.miku-recs { margin: 0; padding-left: 18px; color: #ddd7e8; font-size: 14px; line-height: 1.7; }
 .miku-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .miku-badge { color: var(--cyan); }
 .miku-card .miku-play { display: block; margin-top: 12px; }
@@ -33,10 +33,10 @@
 .companion-hub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
 .companion-feature-card { min-width: 0; }
 .companion-feature-card > p { line-height: 1.6; }
-.companion-notice, .companion-win-note { color: var(--lime); font-size: 12px; }
+.companion-notice, .companion-win-note { color: var(--lime); font-size: 14px; }
 .companion-suggestion-list { display: grid; gap: 8px; }
 .companion-suggestion { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.companion-suggestion p { margin: 0; color: #ddd7e8; font-size: 12px; line-height: 1.55; }
+.companion-suggestion p { margin: 0; color: #ddd7e8; font-size: 14px; line-height: 1.55; }
 .companion-suggestion button { flex: 0 0 auto; }
 .companion-field { margin: 15px 0 10px; }
 .companion-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

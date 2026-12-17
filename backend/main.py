@@ -1398,7 +1398,7 @@ MIN_PER_GROUP = 2          # days needed on each side of a comparison
 HIGH_CAFFEINE = 3          # cups per day counted as "high"
 HOT_C = 32.0               # temperature counted as a hot day
 DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]  # Postgres dow: 0 = Sunday
-NOT_CAUSE = " This is a pattern in your own logs, not proof of cause."
+NOT_CAUSE = " This is an association in your logged data, not evidence of cause."
 
 
 def num(x):
@@ -1413,7 +1413,7 @@ def build_recap(rows: list) -> dict:
             "status": "locked",
             "logs_have": len(rows),
             "logs_needed": RECAP_LOGS,
-            "message": f"Log {need} more check-in(s) to unlock your 3-day recap.",
+            "message": f"Complete {need} more check-in(s) to unlock the three-day recap.",
         }
     rows = list(reversed(rows))  # oldest first
     sleeps = [float(r["hours_slept"]) for r in rows]
@@ -1444,9 +1444,9 @@ def build_recap(rows: list) -> dict:
         risk_trend = "steady"
 
     avg_sleep = num(sum(sleeps) / len(sleeps))
-    message = f"Over your last {RECAP_LOGS} check-ins you averaged {avg_sleep}h of sleep, and your sleep debt is {debt_trend}."
+    message = f"Across the latest {RECAP_LOGS} check-ins, average sleep was {avg_sleep} hours. Recorded sleep debt is {debt_trend}."
     if risk_trend:
-        message += f" Burnout risk is {risk_trend}."
+        message += f" The estimated burnout-risk trend is {risk_trend}."
 
     return {
         "status": "ready",
@@ -1470,7 +1470,7 @@ def build_weekly_recap(current_rows: list, previous_rows: list, target_sleep_hou
         return {
             "status": "empty",
             "checkins": 0,
-            "message": "Your weekly recap will appear after your next check-in.",
+            "message": "The weekly recap will become available after the next check-in.",
             "small_win": None,
             "sleep_change_hours": None,
         }
@@ -1481,8 +1481,8 @@ def build_weekly_recap(current_rows: list, previous_rows: list, target_sleep_hou
     best = max(current_rows, key=lambda row: float(row["hours_slept"]))
     status = "ready" if len(current_rows) >= MIN_PER_GROUP + 1 else "building"
     message = (
-        f"You logged {len(current_rows)} check-in(s) this week, averaging {average}h of sleep. "
-        f"You met your {target_sleep_hours:g}h target on {met_target} logged night(s)."
+        f"{len(current_rows)} check-in(s) were recorded this week, with an average of {average} hours of sleep. "
+        f"The {target_sleep_hours:g}-hour sleep target was met on {met_target} logged night(s)."
     )
     sleep_change = None
     if len(current_rows) >= MIN_PER_GROUP + 1 and len(previous_rows) >= MIN_PER_GROUP + 1:
@@ -1495,9 +1495,9 @@ def build_weekly_recap(current_rows: list, previous_rows: list, target_sleep_hou
             message += " Your average was about the same as the prior week."
 
     small_win = (
-        f"You met your sleep target on {met_target} logged night(s)."
+        f"The sleep target was met on {met_target} logged night(s)."
         if met_target
-        else "You checked in this week and gave yourself a starting point to learn from."
+        else "A check-in was recorded this week, establishing a baseline for future comparison."
     )
     return {
         "status": status,

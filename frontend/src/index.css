@@ -23,11 +23,19 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  font-size: 18px;
   background:
     radial-gradient(ellipse at 9% 0%, rgba(119, 88, 209, 0.16), transparent 34rem),
     radial-gradient(ellipse at 92% 18%, rgba(77, 195, 175, 0.09), transparent 30rem),
     var(--bg);
+  background-size: 160% 160%, 160% 160%;
+  background-position: 0% 0%, 100% 100%;
+  animation: aura-background-drift 36s ease-in-out infinite alternate;
   color: var(--text);
+}
+
+@keyframes aura-background-drift {
+  to { background-position: 24% 18%, 76% 82%; }
 }
 
 body::before {
@@ -724,6 +732,25 @@ button.history-day:disabled { opacity: 0.45; }
 .insight-row { padding: 13px 0; border-bottom: 1px solid var(--line); }
 .insight-row:last-child { border-bottom: 0; }
 .insight-row p { margin: 6px 0 0; line-height: 1.55; }
+.insights-overview { grid-column: 1 / -1; }
+.insights-summary { max-width: 760px; margin: 14px 0; line-height: 1.65; }
+.insights-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.insights-metrics div {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.insights-metrics strong { color: var(--lime); font-size: 22px; }
+.insights-metrics span { color: var(--muted); font-size: 12px; }
+.insights-chart-card { min-width: 0; }
 table { width: 100%; border-collapse: collapse; font-size: 11px; }
 th, td { padding: 10px 7px; border-bottom: 1px solid var(--line); text-align: left; }
 th { color: var(--muted); font-size: 10px; font-weight: 600; }
@@ -734,6 +761,8 @@ tbody tr:last-child td { border-bottom: 0; }
   .page { padding: 20px 20px 48px; }
   .grid { grid-template-columns: 1fr; gap: 0; }
   .insights-grid { grid-template-columns: 1fr; }
+  .insights-overview { grid-column: 1; }
+  .insights-metrics { grid-template-columns: 1fr; }
   .app-layout { grid-template-columns: 1fr; gap: 12px; }
   .sidebar {
     position: static;
@@ -800,6 +829,7 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body { animation: none; }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }
 
@@ -1367,18 +1397,6 @@ button.miku-chat-minimize {
   display: none;
 }
 
-.page, .auth-card, .grid, .insights-grid {
-  animation: arrive 360ms ease both;
-}
-@keyframes arrive {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page, .auth-card, .grid, .insights-grid { animation: none; }
-}
-
 @media (max-width: 560px) {
   .theme-toggle { gap: 6px; padding: 7px 9px; font-size: 10px; }
   .theme-toggle.theme-toggle-icon-only { width: 38px; height: 38px; gap: 0; padding: 0; }
@@ -1397,3 +1415,45 @@ button.miku-chat-minimize {
     height: 150px;
   }
 }
+
+/* Slightly larger reading size across the primary interface. */
+.side-nav-item { font-size: 14px; }
+.sidebar-rest { font-size: 12px; }
+.brand h1 { font-size: 21px; }
+.brand p { font-size: 13px; }
+.weather-clock { font-size: 12px; }
+.weather-clock-temperature { font-size: 13px; }
+.weather-clock-live,
+.weather-clock-observed,
+.weather-clock-hint,
+.weather-clock-error,
+.weather-location-toggle { font-size: 11px; }
+.weather-location-picker label,
+.weather-location-picker input,
+.weather-place-results button { font-size: 13px; }
+.user-greeting { font-size: 15px; }
+.analysis-toggle { font-size: 13px; }
+.eyebrow { font-size: 12px; }
+.intro-copy { font-size: 16px; }
+.intro-note { font-size: 13px; }
+.intro-note strong { font-size: 14px; }
+.tabs .tab { font-size: 14px; }
+.card h2 { font-size: 21px; }
+.card h3 { font-size: 17px; }
+.auth-card h1 { font-size: 31px; }
+label { font-size: 14px; }
+input, select { font-size: 15px; }
+button { font-size: 15px; }
+button.secondary,
+.file-button { font-size: 13px; }
+.small,
+.auth-card .auth-verification-note { font-size: 13px; }
+.error { font-size: 14px; }
+table { font-size: 13px; }
+th { font-size: 12px; }
+.history-weekday,
+.history-edit h4,
+.focus-phase,
+.focus-session-list li,
+.reminder-notice,
+.outlook-headline { font-size: 14px; }

@@ -12,7 +12,7 @@ from .ml.knowledge import ModelKnowledge
 from .ml.predictor import BurnoutPredictor, CheckinData
 from .persona import MikuPersona
 from .outlook import Outlook, RiskForecaster
-from .voice.fish import TTSProvider, VoiceError
+from .voice.fish import TTSProvider, VoiceDelivery, VoiceError
 from .weather import WeatherUnavailable
 from .warehouse import StarSchemaWarehouse
 
@@ -69,7 +69,7 @@ class MikuCompanion:
             reply.fallback_used,
         )
         if speak:
-            self._attach_voice(response)
+            self._attach_voice(response, self._voice_delivery(pred.label))
         return response
 
     def outlook(self, user_id: str, latitude: Optional[float] = None,
@@ -116,7 +116,7 @@ class MikuCompanion:
             reply.fallback_used,
         )
         if speak:
-            self._attach_voice(response)
+            self._attach_voice(response, self._voice_delivery(outlook.get("peak_label")))
         return response
 
     def weather_analysis(self, user_id: str) -> dict:
@@ -144,14 +144,24 @@ class MikuCompanion:
         return response
 
     # ---------------------------------------------------------------- voice
-    def synthesize(self, text: str) -> tuple:
+    def synthesize(self, text: str, delivery: VoiceDelivery = "playful") -> tuple:
         if not self.voice:
             raise VoiceError("voice is not enabled")
-        return self.voice.synthesize(text), self.voice.mime
+        return self.voice.synthesize(text, delivery), self.voice.mime
 
-    def _attach_voice(self, response: CompanionResponse) -> None:
+    @staticmethod
+    def _voice_delivery(risk_label: Optional[str]) -> VoiceDelivery:
+        if risk_label and risk_label.lower() == "high":
+            return "worried"
+        if risk_label and risk_label.lower() == "moderate":
+            return "concerned"
+        return "playful"
+
+    def _attach_voice(
+        self, response: CompanionResponse, delivery: VoiceDelivery = "playful"
+    ) -> None:
         try:
-            audio, mime = self.synthesize(response.say)
+            audio, mime = self.synthesize(response.say, delivery)
             response.audio_base64 = base64.b64encode(audio).decode()
             response.audio_mime = mime
             response.providers["voice"] = "fish_audio"

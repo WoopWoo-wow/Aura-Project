@@ -54,8 +54,10 @@ class FakeLLM(LLMProvider):
 class FakeVoice(TTSProvider):
     def __init__(self, fail=False):
         self.fail = fail
+        self.deliveries = []
 
-    def synthesize(self, text):
+    def synthesize(self, text, delivery="playful"):
+        self.deliveries.append(delivery)
         if self.fail:
             raise VoiceError("down")
         return b"ID3fake-mp3"
@@ -324,8 +326,11 @@ def test_invalid_ai_analysis_fails_without_scripted_fallback():
 
 @needs_model
 def test_voice_attached_and_voice_failure_is_not_fatal():
-    ok = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice())
-    assert ok.react("u1", BAD_DAY, speak=True).audio_base64
+    voice = FakeVoice()
+    ok = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), voice)
+    response = ok.react("u1", BAD_DAY, speak=True)
+    assert response.audio_base64
+    assert voice.deliveries == [ok._voice_delivery(response.prediction["label"])]
     bad = companion(FakeLLM("o", "local", ANALYSIS), FakeLLM("g", "online", SPEECH), FakeVoice(fail=True))
     r = bad.react("u1", BAD_DAY, speak=True)
     assert r.audio_base64 is None and r.providers["voice"] == "unavailable" and r.say and not r.degraded
@@ -392,9 +397,50 @@ def test_persona_rejects_unsupported_history_and_numeric_advice():
 
 def test_fish_text_cleaning_and_config():
     assert FishAudioVoice.clean("**Hi** `there`  #now") == "Hi there now"
+    assert FishAudioVoice.clean("First paragraph.\n\nSecond paragraph.") == "First paragraph.\n\nSecond paragraph."
     assert not FishAudioVoice("", "").is_configured()
     with pytest.raises(VoiceError):
         FishAudioVoice("", "").synthesize("hello")
+
+
+@pytest.mark.parametrize(
+    ("model", "delivery", "expected_tag", "expected_pause", "expected_speed"),
+    [
+        ("s1", "playful", "(proud)", "(break)", 1.05),
+        (
+            "s3-pro",
+            "worried",
+            "[youthful synthetic character voice; worried, empathetic and steady]",
+            "[break]",
+            0.94,
+        ),
+    ],
+)
+def test_fish_voice_adds_model_compatible_delivery_and_pauses(
+    monkeypatch, model, delivery, expected_tag, expected_pause, expected_speed
+):
+    request = {}
+
+    class Response:
+        content = b"audio"
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+    def fake_post(url, **kwargs):
+        request.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr("aura_ai.voice.fish.httpx.post", fake_post)
+    voice = FishAudioVoice("key", "voice-id", model=model)
+
+    assert voice.synthesize("Tch, fine.\n\nI am still here.", delivery) == b"audio"
+    speech = request["json"]["text"]
+    assert speech.count(expected_tag) == 2
+    assert expected_pause in speech
+    assert request["json"]["temperature"] == 0.8
+    assert request["json"]["prosody"]["speed"] == expected_speed
 
 
 def test_affection_tier_matches_main_py():

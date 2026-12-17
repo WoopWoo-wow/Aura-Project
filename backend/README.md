@@ -162,7 +162,9 @@ The frontend currently uses the Miku dashboard. For Gemini mode, set `MIKU_PROVI
 `FRONTEND_ORIGINS` to the frontend's origin if it differs from the default local Vite addresses.
 Fish Audio voice requires both `FISH_API_KEY` and `FISH_VOICE_ID`; `/api/miku/status` reports
 whether both are configured. Fish Audio is an external voice service, so avoid sending
-personalized text to it unless that data transfer is acceptable for your deployment.
+personalized text to it unless that data transfer is acceptable for your deployment. The
+default `FISH_MODEL=s3-pro` supports expressive delivery cues; existing deployments can set
+`FISH_MODEL=s3-pro` in `backend/.env` to use them.
 
 ## Deployment
 

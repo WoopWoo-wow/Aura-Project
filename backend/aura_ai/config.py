@@ -36,7 +36,7 @@ class AISettings:
     # ---- Voice (Fish Audio): Miku's voice ----
     fish_api_key: str = ""
     fish_voice_id: str = ""          # the reference_id of the Miku voice model on Fish Audio
-    fish_model: str = "s1"           # value of the "model" header
+    fish_model: str = "s3-pro"       # value of the "model" header
     fish_format: str = "mp3"
     fish_timeout: float = 30.0
 

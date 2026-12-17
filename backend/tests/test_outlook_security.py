@@ -264,11 +264,13 @@ BAD = HabitProfile.from_rows(rows([5.0] * 5, quality=3, study=8, caffeine=4, ris
 def test_outlook_comment_uses_local_ai_and_voice():
     ollama = FakeLLM("ollama", "local", ANALYSIS)
     gemini = FakeLLM("gemini", "online", SPEECH)
-    c = companion_with_outlook(BAD, ollama, gemini, FakeVoice())
+    voice = FakeVoice()
+    c = companion_with_outlook(BAD, ollama, gemini, voice)
     r = c.comment_on_outlook("u1", speak=True)
     assert r.providers["insight"] == "ollama" and r.providers["speech"] == "ollama"
     assert ollama.calls == 1 and gemini.calls == 0
     assert r.audio_base64 and r.prediction["alert"] is True and len(r.recommendations) == 2
+    assert voice.deliveries == [c._voice_delivery(r.prediction["peak_label"])]
 
 
 @needs_model
