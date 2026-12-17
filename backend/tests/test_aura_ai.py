@@ -16,6 +16,7 @@ from aura_ai.config import AISettings
 from aura_ai.context import UserContext, affection_tier
 from aura_ai.llm.base import LLMError, LLMProvider
 from aura_ai.llm.gemini import GeminiProvider
+from aura_ai.llm.openai import OpenAIProvider
 from aura_ai.llm.router import AllProvidersFailed, HybridLLM
 from aura_ai.ml.knowledge import ComparisonReportParser, PersonaKnowledgeBuilder
 from aura_ai.ml.predictor import BurnoutPredictor, CheckinData
@@ -80,13 +81,18 @@ ANALYSIS = json.dumps({
 })
 
 
-def companion(local, online, voice=None, personal_provider="ollama"):
+def companion(local, online, voice=None, personal_provider="ollama", fallback_online=None):
     knowledge = ComparisonReportParser().parse(FIXTURE.read_text())
     predictor = BurnoutPredictor(MODEL)
     return MikuCompanion(
         predictor,
         MikuPersona(knowledge),
-        HybridLLM(local, online, personal_provider=personal_provider),
+        HybridLLM(
+            local,
+            online,
+            personal_provider=personal_provider,
+            fallback_online=fallback_online,
+        ),
         voice,
         FakeRepo(),
     )
@@ -155,6 +161,51 @@ def test_personal_analysis_prefers_selected_gemini_provider():
     r = companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
     assert r.providers == {"insight": "gemini", "speech": "gemini"} and not r.degraded
     assert gemini.calls == 1 and ollama.calls == 0
+
+
+def test_ai_settings_load_openai_provider_environment(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    settings = AISettings.from_env()
+
+    assert settings.openai_api_key == "test-openai-key"
+    assert settings.openai_model == "gpt-4o-mini"
+
+
+@needs_model
+def test_gemini_failure_falls_back_to_openai_before_ollama():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", fail=True)
+    openai = FakeLLM("openai", "online", ANALYSIS)
+
+    result = companion(
+        ollama,
+        gemini,
+        personal_provider="gemini",
+        fallback_online=openai,
+    ).react("u1", BAD_DAY)
+
+    assert result.providers == {"insight": "openai", "speech": "openai"}
+    assert result.degraded is True
+    assert gemini.calls == 1 and openai.calls == 1 and ollama.calls == 0
+
+
+@needs_model
+def test_openai_failure_uses_loopback_ollama_as_last_fallback():
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", fail=True)
+    openai = FakeLLM("openai", "online", fail=True)
+
+    result = companion(
+        ollama,
+        gemini,
+        personal_provider="gemini",
+        fallback_online=openai,
+    ).react("u1", BAD_DAY)
+
+    assert result.providers == {"insight": "ollama", "speech": "ollama"}
+    assert result.degraded is True
+    assert gemini.calls == 1 and openai.calls == 1 and ollama.calls == 1
 
 
 @needs_model
@@ -290,6 +341,62 @@ def test_gemini_reports_persistent_service_unavailable(monkeypatch):
     provider._post = lambda model, body: Response()
     with pytest.raises(LLMError, match="temporary server failure \\(HTTP 503\\) after 3 attempts"):
         provider.generate("system", "prompt")
+
+
+def test_openai_uses_configured_chat_model_and_json_mode(monkeypatch):
+    request = {}
+
+    class Response:
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def json():
+            return {"choices": [{"message": {"content": '{"say":"hello"}'}}]}
+
+    def fake_post(url, **kwargs):
+        request["url"] = url
+        request.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr("aura_ai.llm.openai.httpx.post", fake_post)
+    provider = OpenAIProvider("test-key", "gpt-4o-mini")
+
+    assert provider.generate("system", "prompt", max_tokens=220, json_mode=True) == '{"say":"hello"}'
+    assert request["url"] == "https://api.openai.com/v1/chat/completions"
+    assert request["headers"]["Authorization"] == "Bearer test-key"
+    assert request["json"]["model"] == "gpt-4o-mini"
+    assert request["json"]["response_format"] == {"type": "json_object"}
+    assert request["json"]["messages"] == [
+        {"role": "system", "content": "system"},
+        {"role": "user", "content": "prompt"},
+    ]
+
+
+def test_openai_reports_missing_key_without_sending_request(monkeypatch):
+    monkeypatch.setattr(
+        "aura_ai.llm.openai.httpx.post",
+        lambda *_args, **_kwargs: pytest.fail("A request should not be sent without a key"),
+    )
+
+    with pytest.raises(LLMError, match="OPENAI_API_KEY is not set"):
+        OpenAIProvider("", "gpt-4o-mini").generate("system", "prompt")
+
+
+def test_hybrid_status_exposes_openai_fallback_provider():
+    llm = HybridLLM(
+        FakeLLM("ollama", "local", ANALYSIS),
+        FakeLLM("gemini", "online", ANALYSIS),
+        personal_provider="gemini",
+        fallback_online=FakeLLM("openai", "online", ANALYSIS),
+    )
+
+    status = llm.status()
+
+    assert status["personal_analysis_provider"] == "gemini"
+    assert status["personal_analysis_fallbacks"] == ["openai", "ollama"]
+    assert status["openai"] == {"kind": "online", "available": True}
 
 
 @needs_model

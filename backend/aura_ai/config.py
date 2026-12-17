@@ -28,10 +28,15 @@ class AISettings:
     ollama_model: str = "llama3.2:latest"
     ollama_timeout: float = 120.0
 
-    # ---- Online AI provider (Gemini receives personalized history in Gemini mode) ----
+    # ---- Primary online AI provider ----
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-lite-latest"
     gemini_timeout: float = 45.0
+
+    # ---- OpenAI: secondary online provider when Gemini is unavailable ----
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    openai_timeout: float = 45.0
 
     # ---- Voice (Fish Audio): Miku's voice ----
     fish_api_key: str = ""
@@ -76,6 +81,9 @@ class AISettings:
             gemini_api_key=env("GEMINI_API_KEY", ""),
             gemini_model=env("GEMINI_MODEL", cls.gemini_model),
             gemini_timeout=float(env("GEMINI_TIMEOUT", cls.gemini_timeout)),
+            openai_api_key=env("OPENAI_API_KEY", ""),
+            openai_model=env("OPENAI_MODEL", cls.openai_model),
+            openai_timeout=float(env("OPENAI_TIMEOUT", cls.openai_timeout)),
             fish_api_key=env("FISH_API_KEY", ""),
             fish_voice_id=env("FISH_VOICE_ID", ""),
             fish_model=env("FISH_MODEL", cls.fish_model),

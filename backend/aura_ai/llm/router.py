@@ -22,11 +22,18 @@ class LLMReply:
 
 
 class HybridLLM:
-    def __init__(self, local: LLMProvider, online: LLMProvider, personal_provider: str = "ollama"):
+    def __init__(
+        self,
+        local: LLMProvider,
+        online: LLMProvider,
+        personal_provider: str = "ollama",
+        fallback_online: LLMProvider | None = None,
+    ):
         if personal_provider not in {"gemini", "ollama"}:
             raise ValueError("personal_provider must be 'gemini' or 'ollama'.")
         self.local = local
         self.online = online
+        self.fallback_online = fallback_online
         self.personal_provider = personal_provider
 
     def recommend(self, system: str, prompt: str, **kw) -> LLMReply:
@@ -46,39 +53,53 @@ class HybridLLM:
             raise AllProvidersFailed(str(e)) from e
 
     def personal(self, system: str, prompt: str, **kw) -> LLMReply:
-        """Prefer the configured provider, with only a local fallback for Gemini mode."""
+        """Prefer Gemini, then OpenAI, then loopback Ollama in Gemini mode."""
         if self.personal_provider == "ollama":
             return self.local_only(system, prompt, **kw)
 
+        providers = [self.online]
+        if self.fallback_online is not None:
+            providers.append(self.fallback_online)
+        errors = []
+        for index, provider in enumerate(providers):
+            try:
+                return LLMReply(
+                    provider.generate(system, prompt, **kw),
+                    provider.name,
+                    fallback_used=index > 0,
+                )
+            except LLMError as error:
+                logger.warning("personal provider %s failed: %s", provider.name, error)
+                errors.append(str(error))
+
         if not getattr(self.local, "is_local_endpoint", True):
             logger.warning("skipping non-loopback local fallback for personal analysis")
-            return self._personal_online(system, prompt, **kw)
+            raise AllProvidersFailed("; ".join(errors))
 
+        if not self.local.is_available():
+            raise AllProvidersFailed("; ".join(errors))
         try:
-            return LLMReply(self.online.generate(system, prompt, **kw), self.online.name, False)
-        except LLMError as e:
-            logger.warning("selected personal provider %s failed: %s", self.online.name, e)
-            if not self.local.is_available():
-                raise AllProvidersFailed(str(e)) from e
-            try:
-                return LLMReply(self.local.generate(system, prompt, **kw), self.local.name, True)
-            except LLMError as local_error:
-                logger.warning("local fallback provider %s failed: %s", self.local.name, local_error)
-                raise AllProvidersFailed(f"{e}; {local_error}") from local_error
-
-    def _personal_online(self, system: str, prompt: str, **kw) -> LLMReply:
-        try:
-            return LLMReply(self.online.generate(system, prompt, **kw), self.online.name, False)
-        except LLMError as e:
-            logger.warning("selected personal provider %s failed: %s", self.online.name, e)
-            raise AllProvidersFailed(str(e)) from e
+            return LLMReply(self.local.generate(system, prompt, **kw), self.local.name, True)
+        except LLMError as local_error:
+            logger.warning("local fallback provider %s failed: %s", self.local.name, local_error)
+            errors.append(str(local_error))
+            raise AllProvidersFailed("; ".join(errors)) from local_error
 
     def status(self) -> dict:
-        return {
+        status = {
             self.local.name: {"kind": self.local.kind, "available": self.local.is_available()},
             self.online.name: {"kind": self.online.kind, "available": self.online.is_available()},
             "personal_analysis_provider": self.personal_provider,
         }
+        if self.fallback_online is not None:
+            status[self.fallback_online.name] = {
+                "kind": self.fallback_online.kind,
+                "available": self.fallback_online.is_available(),
+            }
+            status["personal_analysis_fallbacks"] = [self.fallback_online.name]
+            if getattr(self.local, "is_local_endpoint", True):
+                status["personal_analysis_fallbacks"].append(self.local.name)
+        return status
 
     @staticmethod
     def _run(order: List[LLMProvider], system: str, prompt: str, **kw) -> LLMReply:

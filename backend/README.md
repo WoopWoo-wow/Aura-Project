@@ -103,12 +103,13 @@ python ..\csv\train_model.py
 Copy-Item ..\csv\burnout_model.pkl .\burnout_model.pkl
 ```
 
-Set `MIKU_PROVIDER=gemini` (the default) to send personalized analysis to Gemini first; if
-Gemini fails, an available loopback Ollama model is used as a fallback. Set
+Set `MIKU_PROVIDER=gemini` (the default) to send personalized analysis to Gemini first, then
+OpenAI (`gpt-4o-mini`) if Gemini fails, and finally an available loopback Ollama model. Set
 `MIKU_PROVIDER=ollama` to keep analysis on a loopback Ollama service with no Gemini fallback.
-In Gemini mode, the user's check-in history is sent to Google's Gemini API; keep the API key
-on the backend and disclose this data flow to users. For Ollama mode, install Ollama, pull
-the configured model, and start it locally:
+In Gemini mode, the user's check-in history may be sent to Google's Gemini API and OpenAI's API
+if Gemini fails; keep both API keys on the backend and disclose these data flows to users. Configure
+`OPENAI_API_KEY` and `OPENAI_MODEL=gpt-4o-mini` in `backend/.env`. For Ollama mode, install Ollama,
+pull the configured model, and start it locally:
 
 ```powershell
 ollama pull llama3.2:latest
@@ -158,7 +159,8 @@ npm run dev
 ```
 
 The frontend currently uses the Miku dashboard. For Gemini mode, set `MIKU_PROVIDER=gemini`,
-`GEMINI_API_KEY`, and `GEMINI_MODEL=gemini-flash-lite-latest` in `backend/.env`. Set
+`GEMINI_API_KEY`, `GEMINI_MODEL=gemini-flash-lite-latest`, `OPENAI_API_KEY`, and
+`OPENAI_MODEL=gpt-4o-mini` in `backend/.env`. OpenAI is used only when Gemini fails. Set
 `FRONTEND_ORIGINS` to the frontend's origin if it differs from the default local Vite addresses.
 Fish Audio voice requires both `FISH_API_KEY` and `FISH_VOICE_ID`; `/api/miku/status` reports
 whether both are configured. Fish Audio is an external voice service, so avoid sending

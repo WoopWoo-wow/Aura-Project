@@ -37,8 +37,10 @@ Top features: sleep duration (0.44), sleep quality (0.29).
 
 **Checks we ran:**
 - Her replies used the user's name, sleep target, sleep debt and the forecast heat, matching the model's outcome.
-- When Gemini failed (404 wrong model name, 503 overload), the API returned a safe fallback message with `"degraded": true` instead of crashing.
-- Automated tests cover the outlook comment when both AI providers are down.
+- The current personalized-analysis route tries Gemini, then OpenAI, then loopback Ollama.
+  If all providers fail, the API reports an error rather than generating a scripted response.
+- Automated tests cover degraded responses when the selected provider fails and the fallback
+  providers are unavailable.
 - AI calls are rate limited to 20 per user per minute.
 - The Gemini key is stored only in the backend `.env`.
 

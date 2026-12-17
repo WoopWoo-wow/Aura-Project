@@ -8,6 +8,7 @@ from .companion import MikuCompanion
 from .config import AISettings
 from .context import UserContextRepository
 from .llm.gemini import GeminiProvider
+from .llm.openai import OpenAIProvider
 from .llm.ollama import OllamaProvider
 from .llm.router import HybridLLM
 from .ml.knowledge import PersonaKnowledgeBuilder
@@ -32,6 +33,7 @@ def build_companion(settings: Optional[AISettings] = None, database_url: Optiona
         local=OllamaProvider(s.ollama_host, s.ollama_model, s.ollama_timeout),
         online=GeminiProvider(s.gemini_api_key, s.gemini_model, s.gemini_timeout),
         personal_provider=s.miku_provider,
+        fallback_online=OpenAIProvider(s.openai_api_key, s.openai_model, s.openai_timeout),
     )
     voice = FishAudioVoice(s.fish_api_key, s.fish_voice_id, s.fish_model, s.fish_format, s.fish_timeout)
     db_url = database_url or os.environ.get("DATABASE_URL", "")

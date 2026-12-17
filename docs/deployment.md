@@ -45,6 +45,8 @@ Set these as backend-host environment variables, never as frontend variables:
 | `MIKU_PROVIDER` | `gemini` or `ollama` |
 | `GEMINI_API_KEY` | Required for Gemini |
 | `GEMINI_MODEL` | For example, `gemini-flash-lite-latest` |
+| `OPENAI_API_KEY` | Optional secondary online provider when Gemini fails |
+| `OPENAI_MODEL` | OpenAI model; defaults to `gpt-4o-mini` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend API key and a verified sender for verification email |
 | `FISH_API_KEY`, `FISH_VOICE_ID` | Optional voice service |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Required for profile picture uploads; keep these on the backend |
@@ -56,10 +58,11 @@ with Resend, then set `EMAIL_FROM` to that permitted sender (for example,
 Local development can still use the Gmail SMTP fallback configured with `SMTP_USER` and
 `SMTP_APP_PASSWORD`.
 
-Gemini mode can fall back to Ollama running locally on the backend host. If that host does not
-run Ollama, a provider failure may mean Miku cannot answer. Verify `/api/miku/status` after
-deployment. Gemini receives personalized check-in history; Fish Audio receives text for
-speech synthesis. Explain these external data flows to users.
+In Gemini mode, provider fallback order is Gemini, OpenAI, then loopback Ollama. Ollama must be
+installed and running on the backend host to provide the final local fallback. User history may
+be sent to OpenAI if Gemini fails; disclose this data flow and keep both provider keys on the
+backend. Verify `/api/miku/status` after deployment. Fish Audio receives text for speech
+synthesis; explain these external data flows to users.
 
 Apply the core migrations to the staging database, in numeric order:
 `01_schema.sql`, `02_auth.sql`, `03_insights_columns.sql`, and `06_daily_checkin_affection.sql`

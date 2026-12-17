@@ -171,8 +171,9 @@ in-memory and applies per backend process. Check-in endpoints reject future `log
 AI-generating Miku endpoints are rate-limited per user. `MIKU_RATE_LIMIT` sets the limit
 (20 calls per minute by default). The frontend saves a check-in through `/api/checkin` and
 then requests Miku's reaction separately through `/api/miku/react`. Personal analysis uses
-all-time averages and up to 30 recent check-ins. Gemini mode sends this history to Google's
-Gemini API; select `MIKU_PROVIDER=ollama` to keep processing local.
+all-time averages and up to 30 recent check-ins. Gemini mode tries Gemini, then OpenAI
+(`gpt-4o-mini`), then loopback Ollama if a provider fails; this history may be sent to both
+online providers. Select `MIKU_PROVIDER=ollama` to keep processing local.
 
 ## Demo account
 
@@ -227,8 +228,9 @@ automatic until the backend host and its secrets are configured.
   not stored as an observation. If a location's live current-weather request fails, its last
   successful reading is reused for the model and marked non-live; it is not stored as a new
   observation.
-- Miku's personalized responses use the configured provider (Gemini by default, or local
-  Ollama); there is no scripted fallback. Gemini mode sends the user's history to Google.
+- Miku's personalized responses use Gemini by default, with OpenAI and loopback Ollama as
+  provider-error fallbacks; there is no scripted response fallback. Gemini mode may send the
+  user's history to Google and, if Gemini fails, OpenAI. `MIKU_PROVIDER=ollama` keeps analysis local.
 - If live weather is unavailable, the outlook uses assumed weather and reports that fact.
 - Performance results are documented in `docs/performance-analysis.md`; the stress p95 target
   was not consistently met.

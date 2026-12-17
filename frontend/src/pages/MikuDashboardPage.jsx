@@ -29,6 +29,12 @@ const TABS = [
   { id: 'settings', label: 'Settings', icon: '⚙' },
 ]
 
+const PROVIDER_LABELS = {
+  gemini: 'Gemini Flash Lite',
+  openai: 'OpenAI GPT-4o mini',
+  ollama: 'Local Ollama',
+}
+
 function browserTimezone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
@@ -66,6 +72,8 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
     loading: true,
     provider: '',
     available: false,
+    openaiAvailable: false,
+    ollamaAvailable: false,
     voiceConfigured: null,
   })
   const [clockNow, setClockNow] = useState(() => new Date())
@@ -83,16 +91,30 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
         const llm = status?.llm || {}
         const provider = llm.personal_analysis_provider || ''
         const providerStatus = provider ? llm[provider] : null
+        const openaiAvailable = Boolean(llm.openai?.available)
+        const ollamaAvailable = Boolean(llm.ollama?.available)
         setMikuStatus({
           loading: false,
           provider,
-          available: Boolean(providerStatus?.available),
+          available: Boolean(
+            providerStatus?.available
+            || (provider === 'gemini' && (openaiAvailable || ollamaAvailable)),
+          ),
+          openaiAvailable,
+          ollamaAvailable,
           voiceConfigured: Boolean(status?.voice?.configured),
         })
       })
       .catch(() => {
         if (active) {
-          setMikuStatus({ loading: false, provider: '', available: false, voiceConfigured: null })
+          setMikuStatus({
+            loading: false,
+            provider: '',
+            available: false,
+            openaiAvailable: false,
+            ollamaAvailable: false,
+            voiceConfigured: null,
+          })
         }
       })
     return () => {
@@ -205,6 +227,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
       setAnswer({
         question,
         say: res.say,
+        provider: res.providers?.speech,
         voiceUnavailable: res.providers?.voice === 'unavailable',
       })
       if (res.audio_base64 && voice.enabled) {
@@ -273,6 +296,14 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
 
   // Miku's spoken line wins when she has one, then the normal AURA lines
   const message = answer?.say ?? mikuState.data?.say ?? (result ? result.aura_message : dash?.companion_message)
+  const activeMikuProvider = mikuState.data?.providers?.insight || answer?.provider
+  const providerStatusLabel = activeMikuProvider
+    ? `Using ${PROVIDER_LABELS[activeMikuProvider] || activeMikuProvider}`
+    : mikuStatus.provider === 'gemini'
+      ? `Gemini primary${mikuStatus.openaiAvailable ? ' · OpenAI backup' : ''}${mikuStatus.ollamaAvailable ? ' · Ollama backup' : ''}`
+      : mikuStatus.provider
+        ? PROVIDER_LABELS[mikuStatus.provider] || mikuStatus.provider
+        : 'AI unavailable'
 
   return (
     <div className="page app-page">
@@ -390,9 +421,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
                                   {mikuStatus.loading
                                     ? 'Checking'
                                     : mikuStatus.available
-                                      ? mikuStatus.provider === 'gemini'
-                                        ? 'Gemini Flash Lite'
-                                        : 'Ollama'
+                                      ? providerStatusLabel
                                       : 'AI unavailable'}
                                 </span>
                               </div>
