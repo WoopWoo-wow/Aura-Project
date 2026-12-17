@@ -172,6 +172,18 @@ def test_ai_settings_load_openai_provider_environment(monkeypatch):
     assert settings.openai_model == "gpt-4o-mini"
 
 
+def test_ai_settings_support_legacy_chat_gpt_environment(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.setenv("CHAT_GPT_KEY", "legacy-openai-key")
+    monkeypatch.setenv("CHAT_GPT_MODEL", "gpt-4o-mini")
+
+    settings = AISettings.from_env()
+
+    assert settings.openai_api_key == "legacy-openai-key"
+    assert settings.openai_model == "gpt-4o-mini"
+
+
 @needs_model
 def test_gemini_failure_falls_back_to_openai_before_ollama():
     ollama = FakeLLM("ollama", "local", ANALYSIS)

@@ -73,6 +73,8 @@ class AISettings:
         miku_provider = env("MIKU_PROVIDER", cls.miku_provider).strip().lower()
         if miku_provider not in {"gemini", "ollama"}:
             raise ValueError("MIKU_PROVIDER must be 'gemini' or 'ollama'.")
+        openai_api_key = env("OPENAI_API_KEY") or env("CHAT_GPT_KEY") or ""
+        openai_model = env("OPENAI_MODEL") or env("CHAT_GPT_MODEL") or cls.openai_model
         return cls(
             miku_provider=miku_provider,
             ollama_host=env("OLLAMA_HOST", cls.ollama_host).rstrip("/"),
@@ -81,8 +83,8 @@ class AISettings:
             gemini_api_key=env("GEMINI_API_KEY", ""),
             gemini_model=env("GEMINI_MODEL", cls.gemini_model),
             gemini_timeout=float(env("GEMINI_TIMEOUT", cls.gemini_timeout)),
-            openai_api_key=env("OPENAI_API_KEY", ""),
-            openai_model=env("OPENAI_MODEL", cls.openai_model),
+            openai_api_key=openai_api_key,
+            openai_model=openai_model,
             openai_timeout=float(env("OPENAI_TIMEOUT", cls.openai_timeout)),
             fish_api_key=env("FISH_API_KEY", ""),
             fish_voice_id=env("FISH_VOICE_ID", ""),
