@@ -9,10 +9,11 @@ PostgreSQL check-in history, a scikit-learn risk model, weather data, and the Mi
 - Email verification is enabled by default; users may explicitly skip it at signup, in which
   case their email remains unverified.
 - One saved check-in per user per date, calendar-month history, CSV export, and risk estimates.
+- A private, metadata-only account activity history with 90-day retention.
 - What-if predictions, sleep recovery guidance, personal insights, and bedtime guidance.
-- Miku's personalized analysis uses the configured Gemini or local Ollama provider, with
-  all-time averages and up to 30 recent check-ins as context. Gemini is the default and
-  receives this personal history; provider failures never fall back to scripted advice.
+- Miku's personalized analysis uses Gemini by default, with OpenAI and loopback Ollama as
+  fallbacks, or Ollama-only mode for local processing. Her context includes all-time averages
+  and up to 30 recent check-ins; online providers may receive this history.
 - Recommendations aim to give a few distinct, actionable ideas grounded in the check-in,
   varying across relevant sleep, screen, caffeine, and study habits instead of repeating
   generic bedtime advice.
@@ -52,6 +53,7 @@ From the repository root, create a Neon database and run the core SQL migrations
 8. `db/10_companion_actions.sql` (also apply to existing databases)
 9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
 10. `db/12_optional_email_verification.sql` (also apply to existing databases)
+11. `db/13_user_activity.sql` (also apply to existing databases)
 
 `db/04_star_schema.sql` and `db/05_warehouse_etl.sql` are optional; run them only when enabling
 warehouse analytics. If profile picture uploads already save their Cloudinary URL in this Neon
@@ -187,6 +189,7 @@ verification resend, and health checks.
 | `POST /api/auth/verify` | Verify a new account's email and obtain a token |
 | `POST /api/auth/resend-verification` | Request a fresh email code for a pending account |
 | `GET /api/me` | Return the logged-in user's profile |
+| `GET /api/me/activity` | Read the authenticated user's metadata-only activity history |
 | `PATCH /api/me` | Save study-goal and reminder preferences |
 | `PATCH /api/me/profile` | Save profile name, nickname, picture, and city/region |
 | `POST /api/history/reset` | Permanently clear personal check-in and focus history after password confirmation |

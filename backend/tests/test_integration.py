@@ -16,6 +16,11 @@ def test_login_then_dashboard():
     d = client.get("/api/dashboard",
                    headers={"Authorization": f"Bearer {token}"})
     assert d.status_code == 200
+    activity = client.get("/api/me/activity",
+                          headers={"Authorization": f"Bearer {token}"})
+    assert activity.status_code == 200
+    assert activity.json()["retention_days"] == 90
+    assert activity.json()["events"][0]["event_type"] == "account.login_succeeded"
 
 
 def test_wrong_password_gives_no_token():
@@ -35,3 +40,5 @@ def test_checkin_then_insights():
     assert c.json()["dashboard"]["companion_message"] is None
     i = client.get("/api/insights", headers=h)
     assert i.status_code == 200
+    activity = client.get("/api/me/activity", headers=h).json()["events"]
+    assert any(event["event_type"] == "checkin.saved" for event in activity)

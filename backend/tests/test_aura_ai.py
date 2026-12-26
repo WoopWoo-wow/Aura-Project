@@ -135,6 +135,10 @@ def test_predictor_levels_and_explanations():
     assert bad.level == 2 and good.level == 0
     assert bad.rule_score == 6 and good.rule_score == 0
     assert abs(sum(bad.probabilities.values()) - 1) < 0.02
+    metadata = p.metadata()
+    assert metadata["type"] == "RandomForestClassifier"
+    assert metadata["n_estimators"] == 100
+    assert metadata["class_weight"] is None
 
 
 @needs_model

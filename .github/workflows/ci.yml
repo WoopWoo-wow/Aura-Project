@@ -35,7 +35,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements_ai.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements_ai.txt
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
@@ -57,7 +59,8 @@ jobs:
             db/09_profile_customization.sql \
             db/10_companion_actions.sql \
             db/11_profile_picture_cloudinary.sql \
-            db/12_optional_email_verification.sql; do
+            db/12_optional_email_verification.sql \
+            db/13_user_activity.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Seed synthetic test account
@@ -66,6 +69,8 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: python -m pytest tests -q
+      - name: Evaluate checked-in ML artifact
+        run: python csv/evaluate_model.py
 
   frontend:
     runs-on: ubuntu-latest

@@ -73,6 +73,7 @@ export const api = {
     request('/api/auth/resend-verification', { method: 'POST', body: { email }, auth: false }),
   verifyEmail: (body) => request('/api/auth/verify', { method: 'POST', body, auth: false }),
   me: () => request('/api/me'),
+  activity: () => request('/api/me/activity'),
   updateSettings: (body) => request('/api/me', { method: 'PATCH', body }),
   updateProfile: (body) => request('/api/me/profile', { method: 'PATCH', body }),
   updateProfilePicture: (body) => request('/api/me/profile-picture', { method: 'PUT', body }),

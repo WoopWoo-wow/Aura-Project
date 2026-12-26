@@ -17,6 +17,11 @@
 .miku-ask input { min-width: 0; margin: 0; }
 .miku-ask button { flex: 0 0 auto; }
 .miku-section { margin-top: 12px; }
+.activity-history { min-width: 0; }
+.activity-list { max-height: 320px; overflow-y: auto; margin: 12px 0 0; padding: 0; list-style: none; }
+.activity-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.activity-list li:last-child { border-bottom: 0; }
+.activity-list time { color: var(--muted); text-align: right; }
 .knowledge { margin-top: 10px; }
 .knowledge ul { padding-left: 18px; line-height: 1.6; }
 .checkin-preferences {
@@ -59,4 +64,6 @@
   .companion-hub-grid { grid-template-columns: 1fr; }
   .companion-form-row { grid-template-columns: 1fr; gap: 0; }
   .companion-suggestion { align-items: stretch; flex-direction: column; }
+  .activity-list li { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .activity-list time { text-align: left; }
 }

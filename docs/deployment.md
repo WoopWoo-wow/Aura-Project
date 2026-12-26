@@ -47,6 +47,7 @@ Set these as backend-host environment variables, never as frontend variables:
 | `GEMINI_MODEL` | For example, `gemini-flash-lite-latest` |
 | `OPENAI_API_KEY` | Optional secondary online provider when Gemini fails |
 | `OPENAI_MODEL` | OpenAI model; defaults to `gpt-4o-mini` |
+| `DB_POOL_MIN_SIZE`, `DB_POOL_MAX_SIZE`, `DB_POOL_TIMEOUT_SECONDS` | PostgreSQL pool sizing (defaults: 1, 10, 10 seconds); size for the database plan and total app workers |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend API key and a verified sender for verification email |
 | `FISH_API_KEY`, `FISH_VOICE_ID` | Optional voice service |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Required for profile picture uploads; keep these on the backend |
@@ -66,10 +67,11 @@ synthesis; explain these external data flows to users.
 
 Apply the core migrations to the staging database, in numeric order:
 `01_schema.sql`, `02_auth.sql`, `03_insights_columns.sql`, and `06_daily_checkin_affection.sql`
-through `12_optional_email_verification.sql`. Migration 11 adds the Cloudinary public ID alongside
+through `13_user_activity.sql`. Migration 11 adds the Cloudinary public ID alongside
 the profile image URL; if profile-picture uploads already work against this database, that
 migration has already been applied. Migration 12 records accounts that explicitly skip email
-verification; run it before deploying code that supports the signup option. Apply `04_star_schema.sql`
+verification; run it before deploying code that supports the signup option. Migration 13 adds a
+user-visible activity history. Apply `04_star_schema.sql`
 and `05_warehouse_etl.sql` only when enabling warehouse analytics; they are not prerequisites for
 the app. Take a backup before applying migrations to any database with real data.
 
@@ -121,11 +123,14 @@ for an externally hosted staging test, backups, privacy review, or monitoring.
 The backend writes request logs to standard output. Configure the host to retain these logs for
 a documented period, restrict access, and alert on repeated 5xx responses or readiness failures.
 Request logs intentionally omit bodies, query strings, and credentials; they are not an audit
-record of every user action. If an audit trail is required, define its events, access policy, and
-retention separately before adding it; do not turn request logs into a record of sensitive check-in
-content.
+record of every user action. The Settings page also provides an authenticated, per-user activity
+history covering account security, profile/preferences, exports/resets, and check-in actions.
+It stores event types and timestamps only, excludes check-in values and chat content, purges
+events after 90 days, and is removed with the account. Run migration 13 before deploying this
+version. This lightweight product activity history is not an administrator audit trail.
 
 The current request limiter and forecast cache are process-local. For multi-instance production,
-move rate limiting to a shared store and monitor database connection saturation. The database
-connection-pool change proposed in [the performance analysis](./performance-analysis.md) remains
-untested; measure it in staging before adopting it.
+move rate limiting and shared caching to a shared store. A bounded PostgreSQL connection pool is
+now used; configure its maximum with the database plan and worker count. The recorded performance
+runs predate this pool, so measure it in staging and monitor database connection saturation before
+making capacity claims.

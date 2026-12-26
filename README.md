@@ -45,6 +45,7 @@ From the repository root, create a Neon database and run the SQL files in order:
 8. `db/10_companion_actions.sql` (also apply to existing databases)
 9. `db/11_profile_picture_cloudinary.sql` (also apply to existing databases)
 10. `db/12_optional_email_verification.sql` (also apply to existing databases)
+11. `db/13_user_activity.sql` (also apply to existing databases)
 
 In PowerShell, set up the backend:
 
@@ -137,6 +138,7 @@ All endpoints require a valid login token except registration, login, and the li
 | `GET /health` | Unauthenticated API liveness check |
 | `POST /api/auth/register`, `POST /api/auth/login` | Create an account and obtain a token |
 | `GET /api/me` | Return the logged-in user's profile |
+| `GET /api/me/activity` | Read this user's 90-day activity history |
 | `PATCH /api/me` | Save study-goal and reminder preferences |
 | `PATCH /api/me/profile` | Save profile name, nickname, picture, and city/region |
 | `POST /api/history/reset` | Permanently clear personal check-in and focus history after password confirmation |
@@ -174,6 +176,9 @@ then requests Miku's reaction separately through `/api/miku/react`. Personal ana
 all-time averages and up to 30 recent check-ins. Gemini mode tries Gemini, then OpenAI
 (`gpt-4o-mini`), then loopback Ollama if a provider fails; this history may be sent to both
 online providers. Select `MIKU_PROVIDER=ollama` to keep processing local.
+The Settings page includes a per-account activity list for sign-ins, account changes, and
+check-in actions. It stores event names and timestamps only (no check-in values, chat text,
+tokens, or secrets), and entries expire after 90 days. Account deletion also deletes activity.
 
 ## Demo account
 

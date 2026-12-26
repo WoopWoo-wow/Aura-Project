@@ -16,6 +16,7 @@ class AuthStore:
     def __init__(self):
         self.user = None
         self.codes = []
+        self.activities = []
         self.commits = 0
 
 
@@ -75,6 +76,9 @@ class Connection:
             user_id, code_hash = params
             self.store.codes.append({"user_id": user_id, "hash": code_hash, "used": False})
             return Cursor()
+        if normalized.startswith("insert into user_activity_events"):
+            self.store.activities.append(params)
+            return Cursor()
         raise AssertionError("Unexpected SQL in auth recovery test: " + normalized)
 
     def commit(self):
@@ -113,6 +117,7 @@ def test_registration_can_recover_when_verification_email_delivery_fails(monkeyp
     assert "resend option" in registration.json()["detail"]
     assert store.user["email_verified"] is False
     assert len(store.codes) == 1
+    assert store.activities == [("test-user", "account.registered")]
 
     resent = client.post(
         "/api/auth/resend-verification",
@@ -123,6 +128,7 @@ def test_registration_can_recover_when_verification_email_delivery_fails(monkeyp
     assert sent == [("fresh@example.org", "654321")]
     assert store.codes[0]["used"] is True
     assert store.codes[1]["used"] is False
+    assert store.activities[-1] == ("test-user", "account.verification_resent")
 
 
 def test_registration_can_skip_email_verification_and_login(monkeypatch):
@@ -162,6 +168,10 @@ def test_registration_can_skip_email_verification_and_login(monkeypatch):
     )
     assert login.status_code == 200
     assert login.json()["token_type"] == "bearer"
+    assert store.activities == [
+        ("test-user", "account.registered"),
+        ("test-user", "account.login_succeeded"),
+    ]
 
 
 def test_login_still_requires_verification_when_not_skipped(monkeypatch):
@@ -187,6 +197,7 @@ def test_login_still_requires_verification_when_not_skipped(monkeypatch):
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Please verify your email first."
+    assert store.activities == [("pending-user", "account.login_blocked")]
 
 
 @pytest.mark.parametrize(

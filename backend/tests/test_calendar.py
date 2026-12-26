@@ -8,6 +8,7 @@ import main
 class FakeConnection:
     def __init__(self):
         self.params = None
+        self.activity = None
 
     def __enter__(self):
         return self
@@ -15,9 +16,15 @@ class FakeConnection:
     def __exit__(self, *_):
         return False
 
-    def execute(self, _query, params):
-        self.params = params
+    def execute(self, query, params):
+        if query.startswith("insert into user_activity_events"):
+            self.activity = params
+        elif query.lstrip().startswith("select log_date"):
+            self.params = params
         return self
+
+    def commit(self):
+        pass
 
     def fetchall(self):
         return [{
@@ -85,6 +92,7 @@ def test_history_export_contains_only_the_authenticated_user_data(monkeypatch):
     assert response.headers["content-disposition"].endswith('filename="aura-checkins.csv"')
     assert connection.params == ("user-1",)
     assert "2026-12-02,6.5,5,7.0,4.0,2,31.0,1,3.5" in response.text
+    assert connection.activity == ("user-1", "account.history_exported")
 
 
 def test_history_trends_return_only_the_requested_date_range(monkeypatch):

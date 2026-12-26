@@ -164,6 +164,7 @@ class BurnoutPredictor:
         return {
             "type": type(m).__name__,
             "n_estimators": getattr(m, "n_estimators", None),
+            "class_weight": getattr(m, "class_weight", None),
             "classes": [RISK_LABELS[int(c)] for c in m.classes_],
             "features": list(getattr(m, "feature_names_in_", FEATURE_ORDER)),
             "sklearn_version_trained": state.get("_sklearn_version"),

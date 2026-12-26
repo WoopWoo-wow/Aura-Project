@@ -26,7 +26,7 @@ Graphs: `evidence/graphs/` (response time, throughput, error rate, before/after)
 | Issue | Supporting evidence | Suspected cause | Component | Proposed improvement |
 |---|---|---|---|---|
 | About 1 s of each request is the forecast step | With forecast: 1.5 to 1.8 s. Without forecast (3 calls): 584, 527, 509 ms. Direct Open-Meteo calls: 987, 223, 219 ms | The app calls Open-Meteo on every request and does not reuse the connection (`httpx.get` each time) | External API adapter | Cache the forecast for 15 minutes (implemented) |
-| Unstable slowest requests after the cache | Retest p95 2.68 s and 4.93 s, max 3.33 s and 6.64 s | Suspected: a new database connection per request (`db()` in `main.py` calls `psycopg.connect` every time, no pool) to a cloud database. Not proven | Operational database | Connection pool (proposed, not tested) |
+| Unstable slowest requests after the cache | Retest p95 2.68 s and 4.93 s, max 3.33 s and 6.64 s | Suspected: repeated database connection setup to a cloud database. Not proven | Operational database | Connection pool (implemented since these runs; not yet benchmarked) |
 | High memory use on the test PC | Memory 84% to 90% during all runs | Shared 7.7 GB RAM between app, k6 and other programs. Not verified as a cause | Test environment | Close other programs or use a separate load generator machine |
 
 No bottleneck is claimed as conclusively proven.
@@ -48,7 +48,12 @@ No bottleneck is claimed as conclusively proven.
 
 The cache made the typical request faster, but the p95 target was still not met and p95 was worse and unstable. The improvement is only partly effective.
 
-**Proposed next improvement:** use a database connection pool (`psycopg_pool`). Validation: run the same 10 VU, 60 s test at least twice and compare average, p95 and max with the table above. Expected benefit: less connection setup time per request and a steadier p95.
+**Implemented after the recorded runs, not yet benchmarked:** the API now uses a bounded
+`psycopg_pool` connection pool (default maximum 10 connections, 10-second acquisition timeout).
+The results above predate the pool and must not be presented as pool results. Validate by
+repeating the same 10-VU, 60-second test at least twice against controlled staging, comparing
+average/p95/max and monitoring database connections. The expected benefit is less repeated
+connection setup; improvement has not yet been demonstrated.
 
 Note: the cache was already warm when the retest started, and the test machine's resources were shared.
 
@@ -72,12 +77,12 @@ Note: the cache was already warm when the retest started, and the test machine's
 2. There is no separate middleware. The external dependency added the largest delay; caching removed most of it for repeated requests.
 3. Evidence: timings with and without the forecast, direct Open-Meteo timings, and the retest results (see section 2).
 4. By design, if the forecast fails the endpoint returns `live: false` and ignores weather instead of erroring. This was not tested by injecting a failure.
-5. Possibly. A connection pool, a reused HTTP client, or refreshing the forecast in the background could reduce delay. These were not tested.
+5. Possibly. A connection pool, a reused HTTP client, or refreshing the forecast in the background could reduce delay. The connection pool was implemented after these runs but has not been benchmarked; the other options were not tested.
 
 **D. Continuous improvement**
-1. Implemented: forecast cache. Proposed: database connection pool.
+1. Implemented: forecast cache and a database connection pool. The pool has not yet been benchmarked.
 2. The retest shows lower average (-23% to -44%), lower median (-51% to -62%) and higher throughput (+17% to +38%), but p95 got worse.
 3. Before real deployment: longer and higher-load tests, a separate load generator, database monitoring, tests with several locations, failure tests (Open-Meteo down, slow database), and tests on the deployed host.
 
 ## 5. Technical conclusion
-AURA handled up to 10 virtual users with no errors and recovered normally. The slowest part of the tested workflow was the external forecast call, and caching it improved typical response times. The p95 target was missed under stress and remained unstable after the improvement, so further work (such as a connection pool) and more testing are recommended.
+AURA handled up to 10 virtual users with no errors and recovered normally. The slowest part of the tested workflow was the external forecast call, and caching it improved typical response times. The p95 target was missed under stress and remained unstable after the improvement. The connection pool still needs controlled staging benchmarks; further p95 investigation and testing are recommended.

@@ -227,6 +227,10 @@ def test_readiness_checks_database_and_returns_generic_failure(monkeypatch):
     assert response.status_code == 503
     assert response.json() == {"detail": "Required service is unavailable."}
 
+    monkeypatch.setattr(main, "db", lambda: (_ for _ in ()).throw(main.PoolTimeout("pool full")))
+    response = TestClient(app).get("/health/ready")
+    assert response.status_code == 503
+
 
 @pytest.mark.parametrize(
     "model, values",
@@ -327,12 +331,37 @@ def test_login_rate_limit_blocks_after_failure_threshold(monkeypatch):
 
 
 def test_database_connections_have_a_bounded_timeout(monkeypatch):
-    kwargs = {}
-    monkeypatch.setattr(main.psycopg, "connect", lambda *args, **options: kwargs.update(options))
+    captured = {}
 
-    main.db()
+    class FakePool:
+        def __init__(self, conninfo, **options):
+            captured["conninfo"] = conninfo
+            captured.update(options)
 
-    assert 0 < kwargs["connect_timeout"] <= 15
+        def connection(self):
+            class ConnectionContext:
+                def __enter__(self):
+                    return "pooled connection"
+
+                def __exit__(self, *_args):
+                    return False
+
+            return ConnectionContext()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(main, "ConnectionPool", FakePool)
+    monkeypatch.setattr(main, "_database_pool", None)
+
+    with main.db() as conn:
+        assert conn == "pooled connection"
+
+    assert 0 < captured["kwargs"]["connect_timeout"] <= 15
+    assert captured["min_size"] == main.DB_POOL_MIN_SIZE
+    assert captured["max_size"] == main.DB_POOL_MAX_SIZE
+    assert captured["max_size"] >= captured["min_size"]
+    assert captured["timeout"] == main.DB_POOL_TIMEOUT_SECONDS
 
 
 def test_login_reports_database_connection_failure(monkeypatch):
@@ -355,8 +384,8 @@ def test_login_reports_database_connection_failure(monkeypatch):
 
 def test_update_me_saves_sleep_settings(monkeypatch):
     class Result:
-        def fetchone(self):
-            return {
+        def __init__(self, row=None):
+            self.row = row or {
                 "username": "student",
                 "display_name": "Student",
                 "target_sleep_hours": 7.5,
@@ -368,6 +397,9 @@ def test_update_me_saves_sleep_settings(monkeypatch):
                 "current_mood_state": "neutral",
             }
 
+        def fetchone(self):
+            return self.row
+
     class Connection:
         def __enter__(self):
             return self
@@ -376,9 +408,23 @@ def test_update_me_saves_sleep_settings(monkeypatch):
             return False
 
         def execute(self, query, params):
+            if query.lower().startswith("select target_sleep_hours"):
+                return Result({
+                    "target_sleep_hours": 8.0,
+                    "worst_habit": "all-nighters",
+                    "daily_study_limit_hours": 6.0,
+                    "reminders_enabled": False,
+                    "reminder_time": datetime.strptime("20:00", "%H:%M").time(),
+                })
+            if query.startswith("insert into user_activity_events"):
+                assert params == ("user-1", "account.preferences_updated")
+                return Result()
             assert "update users" in query.lower()
             assert params == (7.5, "caffeine", 5.0, True, datetime.strptime("21:30", "%H:%M").time(), "user-1")
             return Result()
+
+        def commit(self):
+            pass
 
     monkeypatch.setattr(main, "db", lambda: Connection())
     monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
@@ -399,6 +445,51 @@ def test_update_me_saves_sleep_settings(monkeypatch):
     assert response.json()["worst_habit"] == "caffeine"
     assert response.json()["daily_study_limit_hours"] == 5.0
     assert response.json()["reminders_enabled"] is True
+
+
+def test_saving_unchanged_preferences_does_not_create_activity(monkeypatch):
+    class Result:
+        def fetchone(self):
+            return {
+                "target_sleep_hours": 8.0,
+                "worst_habit": "all-nighters",
+                "daily_study_limit_hours": 6.0,
+                "reminders_enabled": False,
+                "reminder_time": datetime.strptime("20:00", "%H:%M").time(),
+                "username": "student",
+                "display_name": "Student",
+                "affection_points": 0,
+                "current_mood_state": "neutral",
+            }
+
+    statements = []
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, _params):
+            statements.append(query.lower())
+            return Result()
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(main, "db", lambda: Connection())
+    monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
+    response = TestClient(app).patch(
+        "/api/me",
+        json={
+            "target_sleep_hours": 8,
+            "worst_habit": "all-nighters",
+        },
+    )
+
+    assert response.status_code == 200
+    assert not any("insert into user_activity_events" in query for query in statements)
 
 
 def test_delete_me_removes_warehouse_facts_before_deleting_user(monkeypatch):
@@ -470,9 +561,15 @@ def test_profile_update_saves_fields_for_authenticated_user(monkeypatch):
             return False
 
         def execute(self, query, params):
+            if query.startswith("insert into user_activity_events"):
+                assert params == ("user-1", "account.profile_updated")
+                return Result()
             assert "set display_name = %s, nickname = %s" in query
             assert params == ("Alex", "Lex", "Cebu City", "user-1")
             return Result()
+
+        def commit(self):
+            pass
 
     monkeypatch.setattr(main, "db", lambda: Connection())
     monkeypatch.setitem(app.dependency_overrides, main.get_current_user, lambda: "user-1")
@@ -517,6 +614,8 @@ def test_history_reset_removes_user_history_and_resets_dashboard_totals(monkeypa
                 return Result({"password_hash": password_hash})
             if "to_regclass" in query:
                 return Result({"present": True})
+            if query.startswith("insert into user_activity_events"):
+                return Result(None)
             return Result(None)
 
         def commit(self):
@@ -536,4 +635,6 @@ def test_history_reset_removes_user_history_and_resets_dashboard_totals(monkeypa
     assert any("delete from sleep_logs" in query for query in connection.queries)
     assert any("delete from focus_sessions" in query for query in connection.queries)
     assert any("set affection_points = 0, current_mood_state = 'neutral'" in query for query in connection.queries)
+    assert any("delete from user_activity_events" in query for query in connection.queries)
+    assert any("insert into user_activity_events" in query for query in connection.queries)
     assert connection.committed

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import ActivityHistory from './ActivityHistory.jsx'
 
 function initials(name) {
   return (name || 'A')
@@ -281,9 +282,10 @@ export default function SettingsPanel({
 
       {section === 'all' && (
       <>
+      <ActivityHistory />
       <form className="card danger-card" onSubmit={resetHistory}>
         <h3>Reset history</h3>
-        <p className="muted small">Permanently remove all check-ins and completed focus sessions, and reset your history-based dashboard totals. Your profile and preferences will stay.</p>
+        <p className="muted small">Permanently remove all check-ins, activity entries, and completed focus sessions, and reset your history-based dashboard totals. Your profile and preferences will stay.</p>
         <label>
           Current password
           <input
@@ -313,7 +315,7 @@ export default function SettingsPanel({
 
       <form className="card danger-card" onSubmit={removeAccount}>
         <h3>Delete account and data</h3>
-        <p className="muted small">This permanently removes your account, check-in history, saved focus sessions, and verification records. This cannot be undone.</p>
+        <p className="muted small">This permanently removes your account, check-in and activity history, saved focus sessions, and verification records. This cannot be undone.</p>
         <label>
           Current password
           <input

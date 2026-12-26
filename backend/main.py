@@ -1,3 +1,5 @@
+import atexit
+import asyncio
 import base64
 import binascii
 import csv
@@ -8,6 +10,7 @@ import os
 import smtplib
 import threading
 import time
+from contextlib import asynccontextmanager, contextmanager
 from collections import OrderedDict, deque
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
@@ -23,9 +26,10 @@ import joblib
 import jwt
 import pandas as pd
 import psycopg
+from psycopg_pool import ConnectionPool, PoolTimeout
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
@@ -38,8 +42,49 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_HOURS = 24
 LOGIN_MAX_FAILURES = 10
 LOGIN_WINDOW_SECONDS = 15 * 60
+DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
+DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "10"))
+DB_POOL_TIMEOUT_SECONDS = float(os.getenv("DB_POOL_TIMEOUT_SECONDS", "10"))
 
-app = FastAPI(title="AURA API")
+if DB_POOL_MIN_SIZE < 1 or DB_POOL_MAX_SIZE < DB_POOL_MIN_SIZE or DB_POOL_TIMEOUT_SECONDS <= 0:
+    raise ValueError("Database pool sizes and timeout must be positive, with max size >= min size.")
+
+_database_pool = None
+_database_pool_lock = threading.Lock()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    retention_task = asyncio.create_task(activity_retention_worker())
+    try:
+        yield
+    finally:
+        retention_task.cancel()
+        try:
+            await retention_task
+        except asyncio.CancelledError:
+            pass
+        close_database_pool()
+
+app = FastAPI(title="AURA API", lifespan=lifespan)
+
+
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(_request: Request, _exc: psycopg.OperationalError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The database is temporarily unavailable. Please try again."},
+    )
+
+
+@app.exception_handler(PoolTimeout)
+async def database_pool_exhausted(_request: Request, _exc: PoolTimeout):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The database is temporarily unavailable. Please try again."},
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # tighten to your frontend URL on deploy
@@ -81,11 +126,66 @@ model = joblib.load(Path(__file__).parent / "burnout_model.pkl")
 RISK_LABELS = {0: "Low", 1: "Moderate", 2: "High"}
 
 
+@contextmanager
 def db():
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+    global _database_pool
+    if _database_pool is None:
+        with _database_pool_lock:
+            if _database_pool is None:
+                _database_pool = ConnectionPool(
+                    DATABASE_URL,
+                    min_size=DB_POOL_MIN_SIZE,
+                    max_size=DB_POOL_MAX_SIZE,
+                    timeout=DB_POOL_TIMEOUT_SECONDS,
+                    max_waiting=DB_POOL_MAX_SIZE * 2,
+                    kwargs={"row_factory": dict_row, "connect_timeout": 10},
+                )
+    try:
+        with _database_pool.connection() as conn:
+            yield conn
+    except PoolTimeout as exc:
+        raise psycopg.OperationalError("Database connection pool is exhausted.") from exc
+
+
+def close_database_pool():
+    global _database_pool
+    with _database_pool_lock:
+        if _database_pool is not None:
+            _database_pool.close()
+            _database_pool = None
+
+
+atexit.register(close_database_pool)
 
 
 logger = logging.getLogger("aura")
+ACTIVITY_RETENTION_DAYS = 90
+
+
+def record_activity(conn, user_id: str, event_type: str) -> None:
+    conn.execute(
+        "insert into user_activity_events (user_id, event_type) values (%s, %s)",
+        (user_id, event_type),
+    )
+
+
+def purge_expired_activity() -> None:
+    with db() as conn:
+        conn.execute(
+            """delete from user_activity_events
+               where occurred_at < now() - (%s * interval '1 day')""",
+            (ACTIVITY_RETENTION_DAYS,),
+        )
+        conn.commit()
+
+
+async def activity_retention_worker() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(purge_expired_activity)
+        except Exception:
+            logger.exception("activity_retention_cleanup_failed")
+        await asyncio.sleep(24 * 60 * 60)
 
 
 class FailedLoginLimiter:
@@ -189,6 +289,8 @@ current_weather_cache = CurrentWeatherCache()
 def server_error(e: Exception) -> HTTPException:
     """Log the real error on the server, give the user only a generic message."""
     logger.exception("Unhandled error: %s", e)
+    if isinstance(e, (psycopg.OperationalError, PoolTimeout)):
+        return HTTPException(503, "The database is temporarily unavailable. Please try again.")
     return HTTPException(500, "Something went wrong on the server. Please try again.")
 
 
@@ -219,6 +321,27 @@ def get_current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> s
         return payload["sub"]
     except Exception:
         raise HTTPException(401, "Invalid or expired token. Please log in again.")
+
+
+@app.get("/api/me/activity")
+def user_activity(
+    limit: int = Query(50, ge=1, le=100),
+    user_id: str = Depends(get_current_user),
+):
+    with db() as conn:
+        rows = conn.execute(
+            """select event_type, occurred_at from user_activity_events
+               where user_id = %s and occurred_at >= now() - (%s * interval '1 day')
+               order by occurred_at desc limit %s""",
+            (user_id, ACTIVITY_RETENTION_DAYS, limit),
+        ).fetchall()
+    return {
+        "retention_days": ACTIVITY_RETENTION_DAYS,
+        "events": [
+            {"event_type": row["event_type"], "occurred_at": row["occurred_at"].isoformat()}
+            for row in rows
+        ],
+    }
 
 
 class RegisterIn(BaseModel):
@@ -398,6 +521,7 @@ def register(body: RegisterIn):
             (username, email, hash_password(body.password), body.display_name.strip(),
              body.target_sleep_hours, body.worst_habit, not body.verify_email),
         ).fetchone()
+        record_activity(conn, user["user_id"], "account.registered")
         if body.verify_email:
             code = issue_verification_code(conn, user["user_id"])
         conn.commit()
@@ -443,6 +567,7 @@ def resend_verification(body: ResendVerificationIn, request: Request):
                 "message": "If an unverified account matches that email, a new code will be sent."
             }
         code = issue_verification_code(conn, user["user_id"])
+        record_activity(conn, user["user_id"], "account.verification_resent")
         conn.commit()
     try:
         send_code(email, code)
@@ -488,6 +613,7 @@ def verify_email(body: VerifyIn):
                where user_id = %s""",
             (user["user_id"],),
         )
+        record_activity(conn, user["user_id"], "account.email_verified")
         conn.commit()
     return {"access_token": create_token(str(user["user_id"])), "token_type": "bearer"}
 
@@ -504,15 +630,26 @@ def login(body: LoginIn, request: Request):
                    from users where lower(username) = %s""",
                 (username,),
             ).fetchone()
-    except psycopg.OperationalError as exc:
+            valid_password = bool(
+                user
+                and user["password_hash"]
+                and verify_password(body.password, user["password_hash"])
+            )
+            if user:
+                if not valid_password:
+                    record_activity(conn, user["user_id"], "account.login_failed")
+                elif user["email"] and not user["email_verified"] and not user["email_verification_skipped"]:
+                    record_activity(conn, user["user_id"], "account.login_blocked")
+                else:
+                    record_activity(conn, user["user_id"], "account.login_succeeded")
+                conn.commit()
+    except (psycopg.OperationalError, PoolTimeout) as exc:
         logger.exception("Database unavailable during login")
         raise HTTPException(
             503, "Login is temporarily unavailable because the database cannot be reached."
         ) from exc
     # same message for wrong username or wrong password, so nobody can probe usernames
-    if not user or not user["password_hash"] or not verify_password(
-        body.password, user["password_hash"]
-    ):
+    if not valid_password:
         login_attempt_limiter.record_failure(client_ip)
         raise HTTPException(401, "Invalid username or password.")
     login_attempt_limiter.clear(client_ip)
@@ -533,7 +670,7 @@ def readiness():
     try:
         with db() as conn:
             conn.execute("select 1")
-    except psycopg.Error as exc:
+    except (psycopg.Error, PoolTimeout) as exc:
         logger.warning("readiness_check_failed dependency=database error_type=%s", type(exc).__name__)
         raise HTTPException(503, "Required service is unavailable.") from exc
     return {"status": "ready"}
@@ -589,6 +726,30 @@ def me(user_id: str = Depends(get_current_user)):
 @app.patch("/api/me")
 def update_me(body: UserSettingsIn, user_id: str = Depends(get_current_user)):
     with db() as conn:
+        previous = conn.execute(
+            """select target_sleep_hours, worst_habit, daily_study_limit_hours,
+                      reminders_enabled, reminder_time
+               from users where user_id = %s for update""",
+            (user_id,),
+        ).fetchone()
+        if not previous:
+            raise HTTPException(404, "User not found.")
+        changed = (
+            previous["target_sleep_hours"] != body.target_sleep_hours
+            or previous["worst_habit"] != body.worst_habit
+            or (
+                body.daily_study_limit_hours is not None
+                and previous["daily_study_limit_hours"] != body.daily_study_limit_hours
+            )
+            or (
+                body.reminders_enabled is not None
+                and previous["reminders_enabled"] != body.reminders_enabled
+            )
+            or (
+                body.reminder_time is not None
+                and previous["reminder_time"] != body.reminder_time
+            )
+        )
         user = conn.execute(
             """update users
                set target_sleep_hours = %s, worst_habit = %s,
@@ -602,6 +763,10 @@ def update_me(body: UserSettingsIn, user_id: str = Depends(get_current_user)):
             (body.target_sleep_hours, body.worst_habit, body.daily_study_limit_hours,
              body.reminders_enabled, body.reminder_time, user_id),
         ).fetchone()
+        if user and changed:
+            record_activity(conn, user_id, "account.preferences_updated")
+        if user:
+            conn.commit()
     if not user:
         raise HTTPException(404, "User not found.")
     return user
@@ -619,6 +784,9 @@ def update_profile(body: ProfileUpdateIn, user_id: str = Depends(get_current_use
                          reminders_enabled, reminder_time, affection_points, current_mood_state""",
             (body.display_name, body.nickname, body.location, user_id),
         ).fetchone()
+        if user:
+            record_activity(conn, user_id, "account.profile_updated")
+            conn.commit()
     if not user:
         raise HTTPException(404, "User not found.")
     return user
@@ -659,6 +827,7 @@ def update_profile_picture(body: ProfilePictureIn, user_id: str = Depends(get_cu
                        where user_id = %s""",
                     (picture_url, public_id, user_id),
                 )
+                record_activity(conn, user_id, "account.profile_picture_changed")
                 conn.commit()
     except psycopg.Error as exc:
         destroy_cloudinary_asset(public_id)
@@ -688,6 +857,7 @@ def delete_profile_picture(user_id: str = Depends(get_current_user)):
                        where user_id = %s""",
                     (user_id,),
                 )
+                record_activity(conn, user_id, "account.profile_picture_changed")
             conn.commit()
     except psycopg.Error as exc:
         logger.exception("profile_picture_database_delete_failed user_id=%s", user_id)
@@ -722,6 +892,8 @@ def reset_history(body: ResetHistoryIn, user_id: str = Depends(get_current_user)
         conn.execute("delete from sleep_logs where user_id = %s", (user_id,))
         conn.execute("delete from focus_sessions where user_id = %s", (user_id,))
         conn.execute("delete from companion_actions where user_id = %s", (user_id,))
+        conn.execute("delete from user_activity_events where user_id = %s", (user_id,))
+        record_activity(conn, user_id, "account.history_reset")
         conn.execute(
             """update users set affection_points = 0, current_mood_state = 'neutral'
                where user_id = %s""",
@@ -955,6 +1127,7 @@ def delete_checkin(log_date: date, user_id: str = Depends(get_current_user)):
                 (user_id,),
             )
         recompute_sleep_history(conn, user_id, log_date)
+        record_activity(conn, user_id, "checkin.deleted")
         conn.commit()
     return {"status": "deleted", "log_date": log_date.isoformat(), "dashboard": build_dashboard(user_id)}
 
@@ -969,6 +1142,8 @@ def export_history(user_id: str = Depends(get_current_user)):
                from sleep_logs where user_id = %s order by log_date""",
             (user_id,),
         ).fetchall()
+        record_activity(conn, user_id, "account.history_exported")
+        conn.commit()
     output = io.StringIO(newline="")
     columns = [
         "log_date", "hours_slept", "sleep_quality", "study_hours", "screen_time",
@@ -1090,6 +1265,7 @@ def log_sleep(body: SleepIn, user_id: str = Depends(get_current_user)):
                              caffeine_cups = excluded.caffeine_cups""",
             (user_id, d, body.hours_slept, body.caffeine_cups),
         )
+        record_activity(conn, user_id, "checkin.saved")
         conn.commit()
     return build_dashboard(user_id)
 
@@ -1320,6 +1496,7 @@ def checkin(body: CheckinIn, user_id: str = Depends(get_current_user)):
                  temp if weather_ok else None, level),
             )
             recompute_sleep_history(conn, user_id, d)
+            record_activity(conn, user_id, "checkin.saved")
             conn.commit()
             u = conn.execute(
                 "select affection_points from users where user_id = %s", (user_id,)
@@ -1376,6 +1553,7 @@ def edit_checkin(log_date: date, body: CheckinIn, user_id: str = Depends(get_cur
                  body.study_hours, body.screen_time, level, user_id, log_date),
             )
             recompute_sleep_history(conn, user_id, log_date)
+            record_activity(conn, user_id, "checkin.updated")
             conn.commit()
         return {
             "status": "updated",
