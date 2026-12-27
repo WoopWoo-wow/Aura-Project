@@ -138,6 +138,7 @@ def db():
                     max_size=DB_POOL_MAX_SIZE,
                     timeout=DB_POOL_TIMEOUT_SECONDS,
                     max_waiting=DB_POOL_MAX_SIZE * 2,
+                    open=True,
                     kwargs={"row_factory": dict_row, "connect_timeout": 10},
                 )
     try:
