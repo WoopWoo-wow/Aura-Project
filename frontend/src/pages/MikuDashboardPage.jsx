@@ -60,6 +60,7 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
   const [asking, setAsking] = useState(false)
   const requestId = useRef(0) // ignore Miku replies that belong to an older check-in
   const [tab, setTab] = useState('main')
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const [focusVisited, setFocusVisited] = useState(false)
   const [lastInputs, setLastInputs] = useState(null) // what the user entered last, for What-if
   const [weatherLocation, setWeatherLocation] = useState(null)
@@ -324,10 +325,12 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             {profile?.profile_picture && (
               <img className="topbar-avatar" src={profile.profile_picture} alt="" />
             )}
-            Hey, {profile?.nickname || profile?.display_name || user.username}
+            <span className="greeting-name">
+              Hey, {profile?.nickname || profile?.display_name || user.username}
+            </span>
           </span>
-          <button className="secondary" onClick={logout}>
-            Log out
+          <button className="secondary logout-button" onClick={logout} aria-label="Log out">
+            <span className="logout-label">Log out</span>
           </button>
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
@@ -357,6 +360,52 @@ export default function MikuDashboardPage({ theme, onToggleTheme }) {
             <p><strong>Rest is productive.</strong><br />Small steps count.</p>
           </div>
         </aside>
+        <nav className="mobile-nav" aria-label="Mobile dashboard sections">
+          {TABS.filter((item) => ['main', 'outlook', 'insights', 'history'].includes(item.id)).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={'mobile-nav-item' + (tab === item.id ? ' mobile-nav-active' : '')}
+              aria-current={tab === item.id ? 'page' : undefined}
+              onClick={() => {
+                setMobileMoreOpen(false)
+                setMikuChatOpen(false)
+                setTab(item.id)
+              }}
+            >
+              <span className="mobile-nav-icon" aria-hidden="true">{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className={'mobile-nav-item' + (['focus', 'tools', 'settings'].includes(tab) ? ' mobile-nav-active' : '')}
+            aria-expanded={mobileMoreOpen}
+            onClick={() => setMobileMoreOpen((open) => !open)}
+          >
+            <span className="mobile-nav-icon" aria-hidden="true">•••</span>
+            <span>More</span>
+          </button>
+          {mobileMoreOpen && (
+            <div className="mobile-more-menu">
+              {TABS.filter((item) => ['focus', 'tools', 'settings'].includes(item.id)).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMobileMoreOpen(false)
+                    setMikuChatOpen(false)
+                    setTab(item.id)
+                    if (item.id === 'focus') setFocusVisited(true)
+                  }}
+                >
+                  <span aria-hidden="true">{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </nav>
 
         <main className="workspace">
           {error && <p className="error">{error}</p>}
