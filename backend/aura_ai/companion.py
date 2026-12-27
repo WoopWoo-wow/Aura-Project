@@ -139,9 +139,10 @@ class MikuCompanion:
             timezone_name: Optional[str] = None) -> CompanionResponse:
         """Answer a question with the user's account history available as grounded context."""
         ctx = self.repository.get(user_id)
+        history_facts = ctx.history_summary() if ctx.recent_logs or ctx.history_stats.get("count") else None
         reply = self.llm.personal(
             self.persona.speech_system(ctx, conversational=True),
-            self.persona.question_prompt(question, None, timezone_name=timezone_name),
+            self.persona.question_prompt(question, history_facts, timezone_name=timezone_name),
             temperature=0.8,
             json_mode=True,
         )

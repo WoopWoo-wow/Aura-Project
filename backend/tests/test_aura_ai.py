@@ -286,6 +286,35 @@ def test_ask_uses_expressive_persona_without_forcing_history_into_general_questi
     assert gemini.last_options == {"temperature": 0.8, "json_mode": True}
 
 
+@needs_model
+def test_ask_prompt_includes_saved_checkin_history():
+    class HistoryRepo:
+        def get(self, user_id):
+            return UserContext(
+                name="Alex",
+                history_stats={"count": 2, "avg_sleep": 6.5, "avg_quality": 5.0,
+                               "avg_study": 4.0, "avg_screen": 5.0, "avg_caffeine": 2.0,
+                               "avg_risk": 2.0},
+                recent_logs=[{
+                    "log_date": "2026-12-26", "hours_slept": 6.5, "sleep_quality": 5,
+                    "study_hours": 4.0, "screen_time": 5.0, "caffeine_cups": 2, "risk_level": 2,
+                }],
+            )
+
+    ollama = FakeLLM("ollama", "local", ANALYSIS)
+    gemini = FakeLLM("gemini", "online", SPEECH)
+    miku = companion(ollama, gemini, personal_provider="gemini")
+    miku.repository = HistoryRepo()
+    miku.ask("u1", "How have I slept recently?")
+
+    assert "FACTS" in gemini.last_prompt
+    assert "All-time history (2 check-ins)" in gemini.last_prompt
+    assert "2026-12-26: sleep 6.5h" in gemini.last_prompt
+    assert "Last 3 calendar days:" in gemini.last_prompt
+    assert "Last 7 calendar days:" in gemini.last_prompt
+    assert "not logged" in gemini.last_prompt
+
+
 def test_analysis_prompt_allows_optional_gentle_movement_recommendations():
     persona = MikuPersona(ComparisonReportParser().parse(FIXTURE.read_text()))
     prompt = persona.analysis_prompt("FACTS\nToday's check-in data.")

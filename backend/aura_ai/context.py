@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Dict, List
 
 import psycopg
@@ -33,6 +34,8 @@ class UserContext:
 
     def history_summary(self) -> str:
         lines = []
+        if not self.history_stats.get("count") and not self.recent_logs:
+            lines.append("No earlier check-ins.")
         if self.history_stats.get("count"):
             stats = self.history_stats
             lines.append(
@@ -49,8 +52,33 @@ class UserContext:
                 for r in self.recent_logs
             ]
             lines.append("Recent check-ins (newest first, up to 30):\n" + "\n".join(rows))
-        if not lines:
-            return "No earlier check-ins."
+        logs_by_date = {str(r["log_date"]): r for r in self.recent_logs}
+        today = date.today()
+
+        def range_summary(days: int) -> str:
+            dates = [today - timedelta(days=offset) for offset in range(days)]
+            logged = [d for d in dates if d.isoformat() in logs_by_date]
+            sleeps = [float(logs_by_date[d.isoformat()]["hours_slept"]) for d in logged]
+            average = f"{sum(sleeps) / len(sleeps):.1f}" if sleeps else "none"
+            day_details = []
+            for d in dates:
+                row = logs_by_date.get(d.isoformat())
+                if row:
+                    day_details.append(f"{d.isoformat()} logged: sleep {row['hours_slept']}h")
+                else:
+                    day_details.append(f"{d.isoformat()} not logged")
+            return (
+                f"Last {days} calendar days: {len(logged)} logged, {days - len(logged)} not logged; "
+                f"average sleep on logged days {average}h. "
+                + "; ".join(day_details)
+            )
+
+        lines.append(range_summary(3))
+        lines.append(range_summary(7))
+        lines.append(
+            "Calendar gap rule: 'not logged' means no sleep_log record for that date; "
+            "do not infer why it was missed or call it a failure."
+        )
         return "\n".join(lines)
 
 
