@@ -19,7 +19,7 @@ configured. Pages sites are public by default; do not treat one as a private sta
 ## Stage 1: prepare the Render backend
 
 The root `render.yaml` defines a **free staging web service** named `aura-api-staging`; it
-does not create a database and does not automatically deploy each push. Free Render services
+deploys when commits are pushed to `main`. Free Render services
 can spin down when idle and cold-start slowly, so this is for staging, not a production
 availability guarantee.
 
