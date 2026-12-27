@@ -54,15 +54,25 @@ class MikuCompanion:
         facts = self.persona.facts(
             data, pred, ctx, weather_live=weather_live, timezone_name=timezone_name
         )
-        reply = self.llm.personal(
-            self.persona.speech_system(ctx),
-            self.persona.analysis_prompt(facts),
-            temperature=0.2,
-            json_mode=True,
-            max_tokens=360,
-        )
-        thought, say, recs = self.persona.parse_analysis(reply.text)
-        self.persona.validate_grounding(thought, say, recs, facts, ctx)
+        system = self.persona.speech_system(ctx)
+        prompt = self.persona.analysis_prompt(facts)
+        last_error = None
+        for _attempt in range(3):
+            reply = self.llm.personal(
+                system,
+                prompt,
+                temperature=0.2,
+                json_mode=True,
+                max_tokens=360,
+            )
+            try:
+                thought, say, recs = self.persona.parse_analysis(reply.text)
+                self.persona.validate_grounding(thought, say, recs, facts, ctx)
+                break
+            except ValueError as error:
+                last_error = error
+        else:
+            raise last_error
         response = CompanionResponse(
             pred.to_dict(), recs, thought, say,
             {"insight": reply.provider, "speech": reply.provider},

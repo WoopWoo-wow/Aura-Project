@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
+import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -38,14 +39,19 @@ class FakeLLM(LLMProvider):
         self.last_prompt = None
         self.last_system = None
         self.last_options = None
+        self.prompts = []
 
     def generate(self, system, prompt, **kw):
         self.calls += 1
         self.last_system = system
         self.last_prompt = prompt
         self.last_options = kw
+        self.prompts.append(prompt)
         if self.fail:
             raise LLMError(f"{self.name} down")
+        if isinstance(self.reply, list):
+            reply = self.reply.pop(0)
+            return reply
         return self.reply
 
     def is_available(self):
@@ -165,6 +171,16 @@ def test_personal_analysis_prefers_selected_gemini_provider():
     r = companion(ollama, gemini, personal_provider="gemini").react("u1", BAD_DAY)
     assert r.providers == {"insight": "gemini", "speech": "gemini"} and not r.degraded
     assert gemini.calls == 1 and ollama.calls == 0
+
+
+@needs_model
+def test_checkin_retries_invalid_grounding_with_the_full_prompt():
+    ollama = FakeLLM("ollama", "local", ["not JSON", ANALYSIS])
+    gemini = FakeLLM("gemini", "online", ANALYSIS)
+    r = companion(ollama, gemini).react("u1", BAD_DAY)
+    assert r.thought
+    assert ollama.calls == 2
+    assert ollama.prompts[0] == ollama.prompts[1]
 
 
 def test_ai_settings_load_openai_provider_environment(monkeypatch):
@@ -398,6 +414,33 @@ def test_openai_reports_missing_key_without_sending_request(monkeypatch):
 
     with pytest.raises(LLMError, match="OPENAI_API_KEY is not set"):
         OpenAIProvider("", "gpt-4o-mini").generate("system", "prompt")
+
+
+def test_openai_retries_transient_errors_with_the_same_body(monkeypatch):
+    statuses = [503, 429, 200]
+    bodies = []
+
+    class Response:
+        def __init__(self, status_code):
+            self.status_code = status_code
+            self.headers = {"Retry-After": "0"}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError("error", request=None, response=self)
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"say":"hello"}'}}]}
+
+    def fake_post(_url, **kwargs):
+        bodies.append(kwargs["json"])
+        return Response(statuses.pop(0))
+
+    monkeypatch.setattr("aura_ai.llm.openai.httpx.post", fake_post)
+    monkeypatch.setattr("aura_ai.llm.openai.time.sleep", lambda _seconds: None)
+    provider = OpenAIProvider("test-key", "gpt-4o-mini")
+    assert provider.generate("system", "prompt") == '{"say":"hello"}'
+    assert bodies[0] == bodies[1] == bodies[2]
 
 
 def test_hybrid_status_exposes_openai_fallback_provider():

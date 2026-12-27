@@ -1,11 +1,15 @@
 """OpenAI Chat Completions provider used as Miku's online fallback."""
 from __future__ import annotations
 
+import time
+
 import httpx
 
 from .base import LLMError, LLMProvider
 
 API_ROOT = "https://api.openai.com/v1"
+MAX_ATTEMPTS = 3
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 
 class OpenAIProvider(LLMProvider):
@@ -37,19 +41,42 @@ class OpenAIProvider(LLMProvider):
         }
         if json_mode:
             body["response_format"] = {"type": "json_object"}
-        try:
-            response = httpx.post(
-                f"{API_ROOT}/chat/completions",
-                headers=self._headers(),
-                json=body,
-                timeout=self.timeout,
-            )
-            response.raise_for_status()
-            text = response.json()["choices"][0]["message"]["content"].strip()
-        except httpx.HTTPStatusError as exc:
-            raise LLMError(f"openai: request failed (HTTP {exc.response.status_code})") from exc
-        except Exception as exc:
-            raise LLMError(f"openai: {type(exc).__name__}: {exc}") from exc
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                response = httpx.post(
+                    f"{API_ROOT}/chat/completions",
+                    headers=self._headers(),
+                    json=body,
+                    timeout=self.timeout,
+                )
+            except httpx.TransportError as exc:
+                if attempt == MAX_ATTEMPTS - 1:
+                    raise LLMError(f"openai: {type(exc).__name__}: {exc}") from exc
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            except Exception as exc:
+                raise LLMError(f"openai: {type(exc).__name__}: {exc}") from exc
+
+            status_code = getattr(response, "status_code", 200)
+            if status_code in RETRYABLE_STATUSES:
+                if attempt < MAX_ATTEMPTS - 1:
+                    retry_after = getattr(response, "headers", {}).get("Retry-After")
+                    try:
+                        delay = float(retry_after) if retry_after else 0.5 * (2 ** attempt)
+                    except (TypeError, ValueError):
+                        delay = 0.5 * (2 ** attempt)
+                    time.sleep(min(delay, 8.0))
+                    continue
+                raise LLMError(f"openai: request failed (HTTP {status_code})")
+
+            try:
+                response.raise_for_status()
+                text = response.json()["choices"][0]["message"]["content"].strip()
+            except httpx.HTTPStatusError as exc:
+                raise LLMError(f"openai: request failed (HTTP {exc.response.status_code})") from exc
+            except Exception as exc:
+                raise LLMError(f"openai: {type(exc).__name__}: {exc}") from exc
+            break
         if not text:
             raise LLMError("openai: empty reply")
         return text
