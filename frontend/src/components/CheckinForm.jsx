@@ -2,11 +2,11 @@ import { useState } from 'react'
 import CheckinPreferences from './CheckinPreferences.jsx'
 
 const FIELDS = [
-  { name: 'sleep_duration', label: 'Sleep duration', unit: 'hrs', min: 0, max: 14, step: 0.5 },
+  { name: 'sleep_duration', label: 'Sleep duration', unit: 'hrs', min: 0, max: 24, step: 0.5 },
   { name: 'sleep_quality', label: 'Sleep quality (1 to 10)', unit: '/10', min: 1, max: 10, step: 1 },
-  { name: 'study_hours', label: 'Study hours', unit: 'hrs', min: 0, max: 16, step: 0.5 },
-  { name: 'screen_time', label: 'Screen time', unit: 'hrs', min: 0, max: 16, step: 0.5 },
-  { name: 'caffeine_intake', label: 'Caffeine (cups)', unit: 'cups', min: 0, max: 10, step: 1 },
+  { name: 'study_hours', label: 'Study hours', unit: 'hrs', min: 0, max: 24, step: 0.5 },
+  { name: 'screen_time', label: 'Screen time', unit: 'hrs', min: 0, max: 24, step: 0.5 },
+  { name: 'caffeine_intake', label: 'Caffeine (cups)', unit: 'cups', min: 0, max: 20, step: 1 },
 ]
 
 export default function CheckinForm({ onSubmit, busy, user }) {

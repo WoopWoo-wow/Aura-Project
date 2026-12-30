@@ -39,7 +39,23 @@ FROM sleep_logs
 UNION ALL
 SELECT 'missing risk_level',
        count(*) FILTER (WHERE risk_level IS NULL)
-FROM sleep_logs;
+FROM sleep_logs
+ UNION ALL
+ SELECT 'future check-in date',
+        count(*) FILTER (WHERE log_date > current_date)
+ FROM sleep_logs
+ UNION ALL
+ SELECT 'orphan sleep_logs user',
+        count(*)
+ FROM sleep_logs s
+ LEFT JOIN users u ON u.user_id = s.user_id
+ WHERE u.user_id IS NULL
+ UNION ALL
+ SELECT 'missing source fields',
+        count(*) FILTER (WHERE user_id IS NULL
+                          OR log_date IS NULL
+                          OR hours_slept IS NULL)
+ FROM sleep_logs;
 
 -- 3. Change tracking for incremental load
 ALTER TABLE sleep_logs

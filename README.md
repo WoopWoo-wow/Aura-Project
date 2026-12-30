@@ -218,6 +218,32 @@ automatic until the backend host and its secrets are configured.
 - Each user has one saved check-in per date; saving the same date again updates that entry.
 - The History and Focus tabs provide calendar editing/export, date-filtered trends, and a
   25/5-minute Pomodoro with a 15-minute long break every four completed focus sessions.
+
+## Data and insights documentation
+
+The project documents and implements the following Data and Insights surfaces:
+
+- [Data dictionary](./docs/data-dictionary.md): fields, units, constraints, and sources
+- [KPI definitions](./docs/kpi-definitions.md): formulas, refresh scope, and interpretation
+- [Data architecture](./docs/data-architecture.md): source-to-dashboard flow and star schema
+- [Data-quality report](./docs/data-quality-report.md): validation checks and evidence format
+- [Privacy and security](./docs/privacy-and-security.md): collection, retention, deletion, and provider disclosure
+- [Operations](./docs/operations.md): ETL, monitoring, backup, and restore procedures
+- [AI evaluation](./docs/ai-evaluation.md): model metrics, limitations, and reproducibility
+
+The analytical story is:
+
+```text
+self-reported or demo data
+  -> validated check-in and Pomodoro records
+  -> PostgreSQL calculations and star-schema facts
+  -> user trends, KPIs, and risk predictions
+  -> transparent dashboard and companion insights
+```
+
+For this category, all dashboards and model scores should be accompanied by their unit,
+source, refresh state, and known limitations. Production host backup and external alerting
+remain deployment responsibilities and are not implied by the repository alone.
 - Daily study-goal reminders are browser/in-app notifications while the dashboard is open;
   notifications also require browser permission. Account deletion requires the current
   password and the exact confirmation text `DELETE`.

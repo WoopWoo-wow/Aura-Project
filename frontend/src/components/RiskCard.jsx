@@ -40,6 +40,9 @@ export default function RiskCard({ result }) {
             ? `Live weather unavailable; using the last real local reading: ${result.temperature_c} C (cached, not live).`
           : 'Local weather unavailable; a neutral model fallback was used and not saved.'}
       </p>
+      <p className="muted small">
+        Wellness estimate only. This model is not a clinical burnout assessment or medical diagnosis.
+      </p>
     </div>
   )
 }

@@ -139,6 +139,16 @@ export default function InsightsPanel({ refreshKey }) {
         </div>
 
         <div className="card">
+          <p className="section-kicker">DATA SOURCE</p>
+          <h3>What these insights use</h3>
+          <p className="muted small">
+            These summaries use your saved check-ins for the last 30 days. Chart values are
+            self-reported; missing entries are not treated as zero. Weather comparisons are
+            descriptive and do not establish causation.
+          </p>
+        </div>
+
+        <div className="card">
           <h3>Your patterns</h3>
           {insights?.patterns.map((p) => (
             <div key={p.key} className="insight-row">

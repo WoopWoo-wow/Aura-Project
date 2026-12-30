@@ -7,10 +7,10 @@ export function assertApiUrl() {
   if (
     typeof window !== 'undefined'
     && window.location.protocol === 'https:'
-    && /^https?:\/\/(localhost|127\.0\.0\.1)(:\\d+)?(?:\/|$)/.test(API_URL)
+    && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/.test(API_URL)
   ) {
     throw new Error(
-      'Deployment configuration error: this GitHub Pages build is using localhost as the API. Set AURA_API_URL to the Render HTTPS backend URL and redeploy.',
+      'Deployment configuration error: this GitHub Pages build is using localhost as the API. Set VITE_API_URL to the Render HTTPS backend URL and redeploy.',
     )
   }
 }

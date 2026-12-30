@@ -186,9 +186,9 @@ export default function HistoryPanel({ refreshKey }) {
             {[
               ['sleep_duration', 'Sleep (hours)', 0, 24, 0.5],
               ['sleep_quality', 'Sleep quality (1–10)', 1, 10, 1],
-              ['study_hours', 'Study (hours)', 0, 16, 0.5],
-              ['screen_time', 'Screen time (hours)', 0, 16, 0.5],
-              ['caffeine_intake', 'Caffeine (cups)', 0, 10, 1],
+              ['study_hours', 'Study (hours)', 0, 24, 0.5],
+              ['screen_time', 'Screen time (hours)', 0, 24, 0.5],
+              ['caffeine_intake', 'Caffeine (cups)', 0, 20, 1],
             ].map(([field, label, min, max, step]) => (
               <label key={field}>
                 {label}
